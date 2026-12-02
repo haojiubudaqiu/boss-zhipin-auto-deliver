@@ -91,6 +91,7 @@ from scripts.jd_reader import read_jd_for_job
 from scripts.deliver_engine import (deliver_inplace, check_delivery_target, DAILY_TARGET,
                                     MAX_CONSECUTIVE_UNKNOWN, MAX_CONSECUTIVE_COMM,
                                     MAX_CONSECUTIVE_SELECTOR)
+from scripts.detail_deliver import deliver_via_detail, close_detail_tab
 from scripts.recommend_loader import (
     navigate_to_recommend, scroll_next_batch, is_exhausted, get_state, reset_state,
 )
@@ -1063,7 +1064,17 @@ def step_decide(index):
         _jd_text = ''
         if os.path.exists(CURRENT_JD):
             with open(CURRENT_JD, 'r', encoding='utf-8') as _jf:
-                _jd_text = (json.load(_jf) or {}).get('jd_text', '') or ''
+                _rec = json.load(_jf) or {}
+            _jd_text = _rec.get('jd_text', '') or ''
+            # 取证文本除职位描述外，补入详情页完整文案与结构化元信息（城市/薪资/经验/学历）。
+            # 否则「工作地点」「薪资」两项在纯 JD 段落里无原文可引用，取证门必然拦截 APPROVE。
+            _full = _rec.get('jd_full') or {}
+            _extra = [str(_full.get('full_text') or '')]
+            _extra += [str(_full.get(k) or '') for k in
+                       ('city', 'salary_decrypted', 'salary', 'experience', 'degree', 'job_title')]
+            _extra = [x for x in _extra if x.strip()]
+            if _extra:
+                _jd_text = "\n".join([_jd_text] + _extra)
         _gate = decision_schema.validate(
             decision_data, _jd_text,
             audit_dir=WORK_DIR,
@@ -1132,6 +1143,15 @@ def step_decide(index):
             return False
 
         status, detail = deliver_inplace(jid, job_info=job)
+
+        # 新版列表页把卡片内嵌详情的“立即沟通”改成装饰性禁用按钮，
+        # 列表页点击不会触发投递。命中这类兜底信号时，改走岗位详情页通道。
+        if status in ('selector_broken', 'unknown', 'fail'):
+            print(f"[串行] 列表页投递未确认({status})，切换详情页通道...")
+            _ds, _dd = deliver_via_detail(jid, job_info=job)
+            if _ds in ('success', 'skip') or status in ('selector_broken', 'fail'):
+                status, detail = _ds, f"{_dd} [详情页通道]"
+
         result_entry['deliver_status'] = status
         result_entry['deliver_detail'] = detail
 

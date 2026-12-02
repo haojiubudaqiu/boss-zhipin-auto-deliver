@@ -79,6 +79,9 @@ JOB_TYPE_EXCLUDE = [
 
 CITY_WHITELIST_EXTRA = ["新加坡", "香港", "澳门", "日本", "东京", "大阪", "京都"]
 
+# 目标城市为下列取值时视为「地点不限」：跳过城市硬校验，交由 AI 按 region_prefer 语义排序
+NATIONWIDE_CITIES = ("全国", "不限", "全国不限", "地点不限", "远程")
+
 
 CITY_NAMES = [
     "宁波", "温州", "绍兴", "嘉兴", "湖州", "金华", "台州", "丽水", "衢州", "舟山",
@@ -332,7 +335,7 @@ def _rule_screen_impl(job, profile=None):
 
 
 
-    if target_city:
+    if target_city and target_city not in NATIONWIDE_CITIES:
         if city and target_city not in city:
             if not any(c in city for c in CITY_WHITELIST_EXTRA):
                 return {"verdict": "REJECT", "reason": f"工作地点 {city}，非{target_city}", "rule": "城市不符"}

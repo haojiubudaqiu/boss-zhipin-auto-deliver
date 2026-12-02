@@ -582,7 +582,8 @@ def health_check(host=DEFAULT_HOST, port=DEFAULT_PORT):
 
 
 
-_TAB_STATE_DIR = os.path.join(os.path.expanduser("~"), ".boss_zhipin_deliver")
+_TAB_STATE_DIR = os.environ.get("BOSS_TAB_STATE_DIR") or os.path.join(
+    os.path.expanduser("~"), ".boss_zhipin_deliver_local")
 _TAB_STATE_FILE = os.path.join(_TAB_STATE_DIR, "tab_target.json")
 _JOB_CARD_SELECTOR = ".job-card-wrap, .job-card-box, .job-card-wrapper"
 
@@ -734,7 +735,11 @@ def close_extra_zhipin_tabs(keep_tab_id="", session=SESSION, keep_url=""):
         if not victims:
             return closed, failed, len(tabs)
         for tid in victims:
-            r = api("close_tab", {"tabId": tid}, session=session, timeout=5)
+            try:
+                tid_arg = int(tid)
+            except (TypeError, ValueError):
+                tid_arg = tid
+            r = api("close_tab", {"tabId": tid_arg}, session=session, timeout=5)
             if isinstance(r, dict) and r.get("ok"):
                 closed.append(tid)
             else:

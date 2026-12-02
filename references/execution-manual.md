@@ -30,6 +30,7 @@ python <SKILL_DIR>/scripts/env_check.py
 2. **脚本即权威**：所有页面导航必须经本 skill 的 CLI 步骤执行（`--step init`、`--step navigate-search <kw>`），**严禁 Agent 自行构造 URL 后用 `window.location` 或 evaluate 绕过**。URL 常量只以脚本为准，凭记忆或猜测的 URL 一律不可信。
 3. **AI 决策**：岗位 APPROVE / REJECT 必须由 Agent 依据 `user_profile.json` 语义判断，不得硬编码匹配。
 4. **知识来源只认内置适配数据**：页面选择器、点击动作一律取自本 skill 的 `dist/plan.json`，不要手写选择器或临时拼接脚本塞进 evaluate。本地版不联网同步；页面改版后需手工更新该文件。
+5. **投递走详情页通道**：新版列表页的卡片内嵌详情里「立即沟通」是禁用态装饰按钮，点了没反应。投递交给 `scripts/detail_deliver.py`（独立会话单开标签页 → `/job_detail/<jid>.html` → 点 `.btn-startchat` → 轮询确认「继续沟通」/「已发送」）。`--step decide` 已内置自动回退，**不需要**手工点按钮，也**不需要**填招呼语（账号已开启自动打招呼，点击即发送）。
 5. **运行期严禁动页**：`init → next-batch → read → decide → evolve` 全流程严禁页面切换、刷新、导航、切标签页。推荐列表一旦被重排，`read` 就找不到已缓存卡片。read 失败 = 立即停止并提示用户，**绝不自行刷新/切页/滚动重试**；恢复只能经用户确认后重跑 `--step init`。
 6. **独立标签页 + 落点校验**：全程固定在本会话自己打开的 BOSS 标签页，绝不借用用户当前查看的页面。首次进入（`--step init`）与换关键词（`--step navigate-search`）后，脚本会清理多余的 BOSS 标签页并把当前页（连同 `session`）登记为目标页，认页时校验 `session` 是否与本轮一致（不一致视为无目标页，重新登记，不会被别的进程/安装副本写脏的台账带偏）；此后每次投递前都以「目标页 URL + 活动页 URL」比对，落点不符**直接停机**（`wrong_landing`），不会将就着在错页上投。标签页管理是脚本内部行为，Agent 侧仍禁止手动动页。
 7. **无需激活**：本版本为本地版，授权门禁本地放行，不读取也不校验 `license.json`。若 init 仍打印激活提示，说明加载了错误的 skill 目录，应改用 `boss-zhipin-deliver-local`。

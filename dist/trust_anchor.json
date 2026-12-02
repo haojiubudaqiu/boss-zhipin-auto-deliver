@@ -1,6 +1,6 @@
 {
   "anchor_version": 1,
-  "updated_at": "2026-11-26T12:02:14",
+  "updated_at": "2026-12-02T14:20:00",
   "endpoint": {
     "scheme": "https",
     "host": "boss.thjx.dpdns.org",
@@ -14,7 +14,7 @@
   "plan": {
     "digest_alg": "sha256",
     "current_version": "20261126-313cc3e4",
-    "current_digest": "c913635ef5b0dbac42dd1f58dae55a93f3b9e1ea827de9387f0d6dd7a43ec0b2",
+    "current_digest": "0285e3aa6461c33b82a87821678d06736cc79c66ea4135336b261c2fa4c5c371",
     "min_version_date": "20261126",
     "require_signature": true,
     "require_https": true,

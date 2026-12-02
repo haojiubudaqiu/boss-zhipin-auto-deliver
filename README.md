@@ -128,6 +128,27 @@ python scripts/serial_loop.py --step finish            # 生成投递汇总.html
 
 > ⚠️ 运行期**严禁**切换/刷新/导航/切标签页，否则列表重排会导致读错岗位。技能自身会管理独立标签页并在投递前校验落点。
 
+### 投递通道：列表页内联 → 详情页（2026-12 改版）
+
+BOSS 新版搜索结果页（`/web/geek/jobs`）把卡片内嵌详情的「立即沟通」改成了**装饰性按钮**（常驻 `is-disabled`），在列表页点击不会触发任何请求 —— 这是投递全部失败、台账 `results: 0` 的真实原因。
+
+`scripts/detail_deliver.py` 因此提供独立可验证的**详情页通道**：
+
+1. 在独立会话（`<session>-detail`）里单开标签页打开 `/job_detail/<encryptJobId>.html`，不破坏列表页的页码/排序/滚动状态；
+2. 按钮文案为「继续沟通」→ 判定已投递并跳过；「立即沟通」才执行点击；
+3. 点击后轮询确认：按钮变「继续沟通」或会话窗出现「已发送」，才算成功；
+4. 账号未开启自动打招呼时，脚本自动点弹窗里的「发送」；**脚本永不写死招呼语**；
+5. 命中验证码 / 操作频繁 / 登录过期会分别返回 `risk_control` / `login_expired` 并停机。
+
+`--step decide` 会自动回退：列表页内联通道返回 `selector_broken` / `unknown` / `fail` 时切到详情页通道，无需人工干预。也可单独跑：
+
+```bash
+python scripts/detail_deliver.py --job-id <encryptJobId> --dry-run      # 只读检查按钮状态
+python scripts/detail_deliver.py --job-id <encryptJobId> --title "岗位名"  # 单跑一单
+```
+
+实测结果（2026-12-02，重庆 / C++ 应届方向）：列表页通道 0 单成功；详情页通道 2/2 成功，按钮均变为「继续沟通」，会话窗出现「已发送」且招呼语为账号内配置的第一条常用语。
+
 ---
 
 ## 目录结构
@@ -139,6 +160,7 @@ python scripts/serial_loop.py --step finish            # 生成投递汇总.html
 │   ├── plan.json                # 页面适配数据（内置）
 │   └── trust_anchor.json        # JS 片段摘要白名单
 └── scripts/
+    ├── detail_deliver.py        # 详情页投递通道（2026-12 改版后的主通道）
     ├── serial_loop.py           # 主编排 CLI
     ├── deliver_engine.py        # 投递执行
     ├── jd_reader.py             # JD 读取

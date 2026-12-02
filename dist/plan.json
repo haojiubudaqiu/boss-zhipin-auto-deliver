@@ -136,7 +136,12 @@
   "schema_version": "1.0",
   "selectors": {
     "deliver": {
-      "startchat": ".btn-startchat"
+      "startchat": ".btn-startchat",
+      "detail_startchat": ".btn-startchat, .op-btn-chat, .job-chat-btn",
+      "detail_url": "https://www.zhipin.com/job_detail/{jid}.html",
+      "list_inline_chat": ".op-btn-chat",
+      "chatting_text": "继续沟通",
+      "_note": "2026-12 改版：列表页卡片内嵌详情的 .op-btn-chat 常驻 is-disabled，点击无效；投递必须走 /job_detail/<jid>.html 的 .btn-startchat。"
     },
     "detail": {
       "body": ".job-detail-body .desc",
