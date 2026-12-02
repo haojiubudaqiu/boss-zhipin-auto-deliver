@@ -78,3 +78,14 @@ def activity_verdict(activity, cfg):
         label = (activity or {}).get("label") or f"{days}天"
         return True, f"BOSS 活跃度 {label}，超过 {max_days} 天阈值"
     return False, ""
+
+
+if __name__ == "__main__":
+    import sys
+
+    text = " ".join(sys.argv[1:]) or "3日内活跃"
+    act = parse_activity(text)
+    cfg = {"enabled": True, "max_inactive_days": 7, "hard_filter": True}
+    print(f"输入  : {text}")
+    print(f"解析  : {act}")
+    print(f"7天阈值(硬过滤): {activity_verdict(act, cfg)}")
