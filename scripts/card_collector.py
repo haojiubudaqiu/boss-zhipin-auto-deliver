@@ -229,6 +229,10 @@ def collect(cities, keywords, pages, session, wait, state_dir, limit=0):
                     jid = c.get("jobId")
                     if not jid:
                         continue
+                    # 部分卡片正文没有「城市·区」行，用本次查询的城市兜底，
+                    # 否则城市为空会被排到最后一档，排序就失真了
+                    if not c.get("city"):
+                        c["city"] = city
                     if jid in gathered:
                         # 已存在就只补空字段，不覆盖更完整的历史记录
                         old = gathered[jid]
