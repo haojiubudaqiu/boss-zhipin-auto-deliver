@@ -27,3 +27,10 @@ venv/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# 批量链路的运行期产物（默认写在 ~/.boss_zhipin_deliver，这里防手滑改到仓库里）
+/cand_pool.json
+/deliver_ledger.jsonl
+/city_codes.json
+/jd_dump*/
+/decisions*/
