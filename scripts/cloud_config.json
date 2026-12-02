@@ -1,0 +1,6 @@
+{
+  "endpoint": "",
+  "wechat_id": "",
+  "_note": "本地版：不连接任何云端服务。页面结构、选择器与点击脚本已内置于 dist/plan.json，无需激活码、无需联网。",
+  "signing_key": ""
+}

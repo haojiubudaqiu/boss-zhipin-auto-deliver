@@ -1,0 +1,29 @@
+# 个人配置（含姓名、城市、求职方向，切勿提交）
+user_profile.json
+user_profile.local.json
+cloud_config.local.json
+
+# 运行期状态与台账
+*_progress.json
+*_state.json
+page_window.json
+surface_cache.json
+jd_to_read.json
+current_jd.json
+decision.json
+delivery_unified.json
+run.lock
+logs/
+投递汇总.html
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 系统
+.DS_Store
+Thumbs.db
+desktop.ini
