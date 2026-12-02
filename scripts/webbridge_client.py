@@ -156,15 +156,28 @@ def evaluate(code, session=SESSION):
     return r.get("data", {}).get("value", "")
 
 
-def navigate(url, wait_range=(4, 6), session=SESSION, new_tab=False, group_title=None):
-
-
-
-
+def navigate(url, wait_range=(4, 6), session=SESSION, new_tab=False, group_title=None,
+             reuse=True):
 
     args = {"url": url}
     if new_tab:
         args["newTab"] = True
+    elif reuse:
+        # 扩展带 tab_lifecycle 时，省略目标 = 新建页面，
+        # 长时间批量任务会攒出上百个标签页拖垮浏览器；这里优先复用本会话已有页面。
+        tid = None
+        for t in _tabs_raw(session):
+            for k in ("tabId", "tab_id", "id"):
+                v = t.get(k)
+                if v not in (None, ""):
+                    tid = v
+                    break
+            if tid is not None:
+                break
+        if tid is not None:
+            args["tabId"] = tid
+        else:
+            args["newTab"] = True
     if group_title:
         args["group_title"] = group_title
     r = api("navigate", args, session=session)

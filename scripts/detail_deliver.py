@@ -100,16 +100,39 @@ def _state(session=DETAIL_SESSION):
 
 def _tabs(session=DETAIL_SESSION):
     r = api("list_tabs", {}, session=session)
-    return ((r or {}).get("data") or {}).get("tabs") or []
+    data = (r or {}).get("data")
+    if isinstance(data, dict):
+        return data.get("tabs") or []
+    if isinstance(data, list):
+        return data
+    return []
+
+
+def _reuse_tab_id(session):
+    """取本会话已存在的标签页 id，用于复用同一个页面而不是每次新开。
+
+    扩展带 tab_lifecycle 能力时，navigate 省略目标会「新建页面」，
+    这就是历史上一轮投递攒下上百个标签页、把浏览器拖垮的原因。
+    """
+    for t in _tabs(session):
+        if not isinstance(t, dict):
+            continue
+        for k in ("tabId", "tab_id", "id"):
+            v = t.get(k)
+            if v not in (None, ""):
+                return v
+    return None
 
 
 def _open(jid, session=DETAIL_SESSION, wait_load=14.0):
-    """在独立会话里打开岗位详情页，返回是否就绪"""
+    """在独立会话里打开岗位详情页，返回是否就绪（复用同一标签页）"""
     url = DETAIL_URL.format(jid=jid)
-    need_new = not _tabs(session)
+    tid = _reuse_tab_id(session)
     args = {"url": url}
-    if need_new:
+    if tid is None:
         args["newTab"] = True
+    else:
+        args["tabId"] = tid
     last_err = ""
     for attempt in range(3):
         try:
@@ -117,6 +140,7 @@ def _open(jid, session=DETAIL_SESSION, wait_load=14.0):
             if not (r or {}).get("ok"):
                 last_err = str(((r or {}).get("error") or {}).get("message") or r)
                 # 会话绑定丢失时，下一次强制新开标签页
+                args.pop("tabId", None)
                 args["newTab"] = True
                 time.sleep(1.5)
                 continue

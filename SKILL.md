@@ -1,6 +1,6 @@
 ﻿---
-name: boss-zhipin-auto-deliver
-slug: boss-zhipin-auto-deliver
+name: boss-zhipin-deliver-local
+slug: boss-zhipin-assistant-local
 displayName: BOSS直聘自动化投递（本地版）
 version: 26.11.26-local
 description: BOSS直聘自动化投递技能。在已登录的 Chrome 上接管职位搜索与推荐页，按你填写的求职方向、城市、薪资下限与岗位画像逐条读取 JD 并做语义判断，符合的自动投递并跟踪结果，结束时生成 HTML 投递汇总。浏览器操作依赖 Kimi WebBridge（端口 10086），全程固定在本会话独立标签页（按标签页 ID 绑定、读 JD 与每次投递前校验落点、多余 BOSS 标签页自动清理），不抢占你正在看的页面。
@@ -131,12 +131,79 @@ python scripts/serial_loop.py --step init --ack-risk
 - 查看状态：`python scripts/entitlement.py --status`（应显示 `本地版 · 已就绪`）。
 - 旧版云端地址与作者联系方式已从 `scripts/cloud_config.json` 中清空，汇报页不再显示。
 
+## 投递通道（2026-12 改版）
+
+- BOSS 新版搜索结果页（`/web/geek/jobs`）的卡片内嵌详情里，「立即沟通」是**装饰性按钮**（常驻 `is-disabled`），列表页点击不会真正投递。
+- 因此投递默认走**详情页通道** `scripts/detail_deliver.py`：独立会话单开标签页打开 `/job_detail/<encryptJobId>.html`，点 `.btn-startchat`，随后轮询确认（按钮变「继续沟通」或会话窗出现「已发送」）。
+- 主流程 `--step decide` 会先试列表页内联通道，失败信号（`selector_broken` / `unknown` / `fail`）自动切换详情页通道，无需人工干预。
+- 账号已开启「自动打招呼」时，点击即发送，不需要也不要填写招呼语；未开启时脚本会自己点弹窗里的「发送」。
+
 ## 页面改版后的手动适配
 
 平台改版后，内置适配数据可能失效（表现为 `selector_broken`）。本地版不会自动联网更新，需要手工维护 `dist/plan.json`：
 - 结构要求见 `scripts/plan_guard.py`；改完用 `python scripts/plan_guard.py` 校验。
 - 所有 JS 片段名与摘要需登记在 `dist/trust_anchor.json`；新增片段要同步更新该文件。
 - 可从原版云端同步一份新版 plan（在原版 skill 下执行 `python scripts/cloud_client.py --sync`，数据落在 `~/.boss_zhipin_deliver/plan.json`），核对后复制到本目录的 `dist/plan.json`。
+
+## 选岗分层（优中选优，不做一刀切）
+
+限制不是"卡死"也不是"全放"，而是排优先级。`scripts/job_tier.py` 把候选分成三档，投递按档位顺序消耗：
+
+| 档位 | 含义 | 处理 |
+|---|---|---|
+| 一类 | C/C++ 开发岗，经验不限或明确应届 | 最先投，川渝 > 湖北 > 全国 |
+| 二类 | C/C++ 或泛开发岗，带 1-3 年 / 3-5 年门槛 | 一类投完再投，仍优先于兜底档 |
+| 三类 | 编程/计算机类讲师、少儿编程老师 | **只有前两档耗尽还差量时才用**，可用 `--tier3-max` 设配额 |
+| 排除 | 销售客服行政、匿名/外包/大厂、硕博门槛、5 年以上、物理日语等非编程教学 | 永不投递 |
+
+要点：
+
+- **1-3 年经验不硬卡**：放进二类，排在应届岗之后而不是直接丢掉。
+- **编程老师是兜底不是禁区**：只在开发岗投完还差数量时启用，且不认"物理老师/日语老师"这类跑题学科。
+- 分层在卡片层完成，进详情页前就能排序，避免把配额浪费在不合适的岗位上。
+
+```bash
+# 看一份候选池的分层分布与排序效果
+python scripts/job_tier.py /path/to/cand_pool.json
+```
+
+投递脚本调用方式：
+
+```python
+from scripts.job_tier import classify, sort_key
+tier, why = classify(card)          # tier=None 即排除
+```
+
+## 收尾清理（每次任务结束必做）
+
+批量投递会打开详情页、拉取 JD、生成大量中间文件。**任务一结束就要清理，否则标签页越攒越多会把浏览器拖垮**（实测未清理时单个会话能攒到 60+ 个页面、总量 190 个）。
+
+```bash
+# 关标签页 + 清中间文件（默认动作）
+python scripts/cleanup.py
+
+# 只关标签页 / 只清文件
+python scripts/cleanup.py --tabs-only
+python scripts/cleanup.py --files-only
+
+# 先看要删什么，不动手
+python scripts/cleanup.py --dry-run
+
+# 顺带停掉 WebBridge 守护进程
+python scripts/cleanup.py --stop-daemon
+```
+
+清理范围：
+
+| 类别 | 内容 |
+|---|---|
+| 浏览器标签页 | 本 skill 各会话（`boss-local-cpp`、`<session>-detail`、`fast0..9` 等）打开的页面，通过 `close_session` 一次性关闭，**不动用户自己的页面** |
+| 中间文件 | `jd_dump*/`、`run_v*.log`、`collect_dom.log`、`probe_*.json`、`sub_*.json`、`*.lock`、`__pycache__` 等；日志只保留最近 2 个 |
+| 保留不动 | `deliver_ledger.jsonl`、`stream_progress.json`、`cand_pool.json`、`user_profile.json`——台账和画像要长期留存 |
+
+会话名登记在 `~/.boss_zhipin_deliver/sessions.json`，其他脚本可用 `cleanup.register_session(name)` 写入，保证收尾时能被找到。
+
+标签页复用要点：`webbridge_client.navigate()` / `detail_deliver._open()` 会**优先复用本会话已有标签页**（传 `tabId`），只有会话还没有页面时才 `newTab`。扩展在 `tab_lifecycle` 能力下「省略目标 = 新建页面」，这是历史上标签页爆炸的根因，改动时不要退回旧写法。
 
 ## 目录结构
 
