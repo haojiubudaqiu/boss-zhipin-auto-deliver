@@ -29,11 +29,15 @@ if _HERE not in sys.path:
 
 from scripts import webbridge_client as wb  # noqa: E402
 
-REGISTRY = os.path.join(os.path.expanduser("~"), ".boss_zhipin_deliver", "sessions.json")
-WORK_DEFAULT = os.getcwd()
+STATE_DIR = os.environ.get("BOSS_STATE_DIR") or os.path.join(
+    os.path.expanduser("~"), ".boss_zhipin_deliver")
+REGISTRY = os.path.join(STATE_DIR, "sessions.json")
+# 中间文件默认去状态目录找；没有该目录就退回当前目录
+WORK_DEFAULT = STATE_DIR if os.path.isdir(STATE_DIR) else os.getcwd()
 
-# 兜底会话名：历史上用过的命名规则
-FALLBACK_SESSIONS = [wb.SESSION, wb.SESSION + "-detail"]
+# 兜底会话名：历史上用过的命名规则（注册表丢了也能扫到）
+FALLBACK_SESSIONS = [wb.SESSION, wb.SESSION + "-detail", wb.SESSION + "-collect"]
+FALLBACK_SESSIONS += ["{0}-w{1}".format(wb.SESSION, i) for i in range(1, 10)]
 FALLBACK_SESSIONS += ["fast{0}".format(i) for i in range(10)]
 FALLBACK_SESSIONS += ["bossdl-w{0}".format(i) for i in range(8)]
 FALLBACK_SESSIONS += ["probe", "probe2", "probe3", "actprobe", "actprobe2", "actprobe3", "clean"]

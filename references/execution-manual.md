@@ -57,6 +57,30 @@ python <SKILL_DIR>/scripts/env_check.py
 
 授权状态目录默认 `~/.boss_zhipin_deliver/`（可用 `BOSS_LICENSE_DIR` 覆盖）：`license.json`、`plan.json`、`usage.json`、`sync.json`。
 
+### 批量投递模式（与上面的串行流程二选一）
+
+当用户的要求是「今天把额度投满 / 多投一些」而不是「逐条帮我斟酌」时，走批量链路，
+不要用 `serial_loop` 一步一步磨。**判断由规则做，不由你做**，规则来源是
+`scripts/selection.py` 默认值 + 画像里的 `selection` 段。
+
+```bash
+python scripts/card_collector.py --pages 2        # 采集候选 → <state-dir>/cand_pool.json
+python scripts/batch_deliver.py --dry-run         # 必做：先看会投哪些（不开浏览器）
+python scripts/batch_deliver.py --budget 100 --workers 3
+python scripts/cleanup.py                         # 收尾
+```
+
+Agent 侧要守的几条：
+
+1. **先 dry-run 再真投**，把分层分布和预览清单报给用户确认（尤其是换过 `selection` 之后）。
+2. 批量模式**不做 AI 语义判断**，所以不要中途手工改台账去"纠正"结果；要改就改 `selection` 再重跑。
+3. `--workers` 不超过 3；用户要更快就说明风控代价，不要擅自加到 5、6。
+4. 命中 `fatal_limit` / `risk_control` 后立即停，**不要换个预算接着刷**。
+5. 批量跑完的收尾和串行一样：`cleanup.py` 清标签页与中间文件；需要汇总页再跑
+   `serial_loop.py --step finish`（两者共用 `stream_progress.json`，数字一致）。
+6. 状态目录默认 `~/.boss_zhipin_deliver`，与串行流程的 WORK_DIR 可能不同；
+   用户混用时统一用 `--state-dir` / `BOSS_STATE_DIR` 指明，别让两套台账各记一份。
+
 ---
 
 ## 四、执行流程

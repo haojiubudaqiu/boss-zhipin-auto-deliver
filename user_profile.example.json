@@ -1,103 +1,74 @@
 {
-  "_说明": "本文件是技能唯一用户数据源。请按自身情况逐项修改；未填项不影响运行。core_prefer / generic_prefer / black_title / black_industry 供 AI 按语义筛选时参考，不依赖本地关键词脚本。",
+  "_说明": "本文件是技能唯一的用户数据源。首次使用：复制为 user_profile.json，按自己情况改。必改项——target_city / city_code / search_keywords / daily_target / selection.primary_keywords。其余留空或保持默认即可。",
+
   "user_name": "",
-  "role_summary": "",
-  "experience": "",
-  "domain_description": "（填写你的目标方向描述，供 AI 语义判断使用。例：想找xx行业xx类运营岗，偏重xx；同时考虑用 AI 工具提效类岗位，非软件研发方向。）",
-  "target_city": "北京",
-  "city_code": "101010100",
-  "min_salary_k": 0,
+  "role_summary": "C++ 后端开发，应届/1-3 年",
+  "experience": "应届毕业生，C++/Linux 项目经历",
+  "domain_description": "想找 C/C++ 开发岗：客户端、服务端、嵌入式、音视频、游戏后端均可；不接受纯销售、实施、外包驻场；不考虑需要 5 年以上经验的资深岗。",
+
+  "target_city": "重庆",
+  "city_code": "101040100",
+  "cities": [
+    {"name": "重庆", "code": "101040100", "priority": 1},
+    {"name": "成都", "code": "101270100", "priority": 1},
+    {"name": "武汉", "code": "101200100", "priority": 2}
+  ],
+
+  "search_keywords": ["C++", "C++开发", "C语言"],
   "daily_target": 100,
+  "min_salary_k": 0,
   "session_name": "boss-main",
-  "prefer": [
-    "运营",
-    "内容运营",
-    "活动策划",
-    "品牌策划",
-    "项目管理",
-    "市场推广",
-    "客户成功"
-  ],
-  "avoid": [
-    "基础前台",
-    "售票员",
-    "线下销售",
-    "纯销售",
-    "电话客服",
-    "保险",
-    "房产中介",
-    "猎头代招",
-    "匿名公司名",
-    "小时计薪岗位",
-    "元/时",
-    "日结结算"
-  ],
-  "prefer_no_big_company": false,
+
+  "prefer": ["C++", "C语言", "后端开发", "客户端开发", "嵌入式"],
+  "avoid": ["销售", "实施", "驻场", "外包", "课程顾问", "电话客服"],
+  "prefer_no_big_company": true,
   "prefer_no_headhunter": true,
-  "search_keywords": [
-    "运营",
-    "内容运营",
-    "活动策划",
-    "品牌策划",
-    "项目管理",
-    "市场推广"
-  ],
-  "insurance_forbidden": true,
-  "part_time_policy": {
-    "allowed": true,
-    "hurdle": "兼职/日结/时薪岗审核标准远高于全职，需同时满足三项，缺一不投",
-    "requirements": [
-      "方向高度贴切：命中 core_prefer 中的核心方向词（非泛词）",
-      "公司成立时间较久：成立年限 >= 5 年（信息缺失视为不达标）",
-      "公司背景可靠：名称含集团/股份/国企/控股等，或已上市/融资轮次/百人以上规模背书"
-    ]
-  },
+  "anon_company_forbidden": true,
+  "anon_company_rule": "公司名以「某」开头，或含某大型/某知名/某中型/某上市等模糊指代，视为猎头代招/匿名岗位，一律不投。",
+
   "boss_activity": {
     "enabled": true,
     "max_inactive_days": 7,
-    "hard_filter": false,
-    "note": "招聘者活跃度过滤。enabled=是否解析活跃度；max_inactive_days=超过多少天不活跃视为低效；hard_filter=true 时超阈值自动跳过，false 时只在 current_jd.json 标注、交给 AI 参考。解析不到活跃度时一律放行，不误杀。"
+    "hard_filter": true,
+    "note": "招聘者活跃度过滤。max_inactive_days 天内没上线的不投；hard_filter=false 时只标注不拦截；解析不到活跃度一律放行。"
   },
-  "anon_company_forbidden": true,
-  "anon_company_rule": "公司名以「某」开头或含某大型/某知名/某中型/某小型/某上市等模糊指代=猎头代招/匿名岗位，一律不投",
-  "direction_priority": "（选填。若有多类同等权重方向，在此说明，并在 search_keywords 中让它们紧邻排列、同批覆盖。单选方向可留空。）",
-  "salary_rule": "按薪资区间**下限**判定是否达标（下限 < min_salary_k 即拒），上限不用于放行；min_salary_k = 0 表示不限制。面议等无法解析下限的薪资按不达标处理。兼职/日结/时薪岗不套用本规则，走 part_time_policy 三项门槛。",
-  "core_prefer": [
-    "运营",
-    "内容运营",
-    "活动策划",
-    "品牌策划",
-    "项目管理",
-    "市场推广",
-    "客户成功"
-  ],
-  "generic_prefer": [
-    "运营",
-    "策划",
-    "内容",
-    "市场",
-    "营销",
-    "品牌",
-    "项目"
-  ],
-  "black_title": [
-    "销售",
-    "导购",
-    "营业员",
-    "工程师",
-    "实习",
-    "客服",
-    "主播",
-    "合伙人",
-    "联合创始人",
-    "开发",
-    "测试"
-  ],
-  "black_industry": [
-    "代理招募",
-    "中介",
-    "贷款",
-    "理财",
-    "催收"
-  ]
+
+  "selection": {
+    "_说明": "选岗分层规则。只写你要改的项，其余继承默认值。详见 scripts/selection.py。",
+    "primary_keywords": ["c++", "c语言", "c/c++", "cpp"],
+    "dev_title_keywords": ["开发", "研发", "工程师", "程序员", "架构", "软件", "技术", "算法", "后端", "服务端", "客户端", "编程"],
+    "teach_subject_keywords": ["编程", "计算机", "软件", "python", "java", "c++", "信奥", "信息学", "少儿编程", "机器人编程", "开发讲师", "技术讲师"],
+    "teach_role_keywords": ["讲师", "老师", "教师", "助教", "教学", "培训师", "教练", "答疑", "教研"],
+    "off_topic_keywords": ["物理", "化学", "数学", "语文", "英语", "日语", "韩语", "音乐", "美术", "舞蹈", "书法", "政治", "历史", "地理", "生物", "雅思", "托福", "考研", "公务员", "驾照", "健身", "钢琴"],
+    "exclude_title_keywords": ["销售", "导购", "营业员", "客服", "主播", "合伙人", "行政", "人事", "财务", "会计", "文员", "店员", "实施", "售前", "售后", "美工", "设计师", "课程顾问", "运营", "市场"],
+    "exclude_company_keywords": [],
+    "exclude_degree_keywords": ["硕士", "博士", "研究生", "MBA"],
+    "exclude_experience_over": 5,
+    "skip_direction_keywords": ["ros2", "slam", "芯片验证", "验证工程师", "大模型推理", "深度学习框架", "算法研究员", "fpga", "ic验证", "数字前端", "版图"],
+    "city_priority": {
+      "core": ["重庆", "成都", "绵阳", "德阳", "宜宾", "泸州", "南充", "达州", "自贡", "内江", "乐山", "眉山", "遂宁", "广安", "雅安", "广元", "巴中", "资阳", "攀枝花", "西昌"],
+      "secondary": ["武汉", "黄冈", "宜昌", "襄阳", "孝感", "荆州", "黄石", "十堰", "鄂州", "荆门", "咸宁", "随州", "恩施", "仙桃", "潜江", "天门"]
+    },
+    "teaching_fallback": true,
+    "jd_experience_floor": {"tier1": 3, "tier2": 5}
+  },
+
+  "delivery": {
+    "_说明": "批量投递器默认参数，命令行可覆盖。",
+    "workers": 3,
+    "click_gap_seconds": 1.6,
+    "max_activity_days": 7
+  },
+
+  "core_prefer": ["C++", "C语言", "后端开发", "客户端开发", "嵌入式"],
+  "generic_prefer": ["开发", "研发", "工程师", "后端", "服务端", "客户端"],
+  "black_title": ["销售", "客服", "实施", "售前", "售后", "课程顾问", "电话客服"],
+  "black_industry": ["人力中介", "劳务派遣", "职业培训"],
+  "part_time_policy": {
+    "allowed": false,
+    "hurdle": "只找全职；兼职/日结/时薪岗一律不投。",
+    "requirements": []
+  },
+  "salary_rule": "min_salary_k 为月薪下限（单位 K），0 表示不限；按岗位薪资区间下限判定是否达标。",
+  "direction_priority": "（选填。多个同等权重的方向在此说明，并让 search_keywords 里相邻排列、同批覆盖。）"
 }
