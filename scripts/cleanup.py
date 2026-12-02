@@ -152,6 +152,57 @@ def _kill_browser_extra_tabs_cdp():
     return 0
 
 
+def _browser_tabs(session="cleanup-audit"):
+    """列出浏览器里所有标签页（跨会话、跨窗口）"""
+    try:
+        r = wb.api("list_browser_tabs", {}, session=session, timeout=20)
+    except Exception:
+        return []
+    data = (r or {}).get("data")
+    if isinstance(data, dict):
+        return data.get("tabs") or []
+    if isinstance(data, list):
+        return data
+    return []
+
+
+def sweep_zhipin_tabs(dry_run=False, verbose=True):
+    """扫掉不属于任何在册会话的 BOSS 标签页。
+
+    会话被回收或扩展重启后，历史标签页会脱离 session 管辖，
+    close_session 关不到它们；这里用 attach_tab + close_tab 逐个收掉。
+    只处理 zhipin.com，用户自己的其他页面一概不碰。
+    """
+    tabs = [t for t in _browser_tabs() if "zhipin.com" in (t.get("url") or "")]
+    if not tabs:
+        if verbose:
+            print("  · 没有游离的 BOSS 标签页")
+        return 0
+    if dry_run:
+        if verbose:
+            print("  · 将关闭 {0} 个游离 BOSS 标签页".format(len(tabs)))
+        return len(tabs)
+
+    closed = 0
+    for t in tabs:
+        tid = t.get("tabId") or t.get("tab_id") or t.get("id")
+        if tid in (None, ""):
+            continue
+        try:
+            wb.api("attach_tab", {"tabId": int(tid)}, session="cleanup-audit", timeout=8)
+            r = wb.api("close_tab", {}, session="cleanup-audit", timeout=8)
+            if isinstance(r, dict) and r.get("ok"):
+                closed += 1
+        except Exception:
+            pass
+        time.sleep(0.15)
+
+    left = len([t for t in _browser_tabs() if "zhipin.com" in (t.get("url") or "")])
+    if verbose:
+        print("  · 游离 BOSS 标签页：关闭 {0} 个，剩余 {1} 个".format(closed, left))
+    return closed
+
+
 def clean_tabs(dry_run=False, verbose=True):
     sessions = _load_registry()
     for s in FALLBACK_SESSIONS:
@@ -177,6 +228,10 @@ def clean_tabs(dry_run=False, verbose=True):
         if not touched:
             print("  · 没有残留标签页")
         print("  合计关闭 {0} 个标签页，剩余 {1} 个".format(total_closed, total_left))
+
+    # 第二遍：扫掉脱离了会话管辖的 BOSS 标签页
+    if not dry_run:
+        total_closed += sweep_zhipin_tabs(dry_run=dry_run, verbose=verbose)
     return total_closed, total_left
 
 
