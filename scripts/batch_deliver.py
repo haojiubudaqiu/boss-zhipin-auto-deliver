@@ -431,16 +431,24 @@ def read_ledger_ids(paths):
         return done
     hard_prefix = ("活跃度", "学历", "匿名", "排除机构", "非目标岗", "方向偏离",
                    "JD", "职位已关闭", "教学岗实为销售")
-    for line in open(paths.ledger, encoding="utf-8"):
-        try:
-            r = json.loads(line)
-        except Exception:
-            continue
-        jid = r.get("jobId")
-        if not jid:
-            continue
-        if r.get("verdict") != "REJECT" or str(r.get("reason") or "").startswith(hard_prefix):
-            done.add(jid)
+    with open(paths.ledger, encoding="utf-8") as f:
+        for line in f:
+            try:
+                r = json.loads(line)
+            except Exception:
+                continue
+            jid = r.get("jobId")
+            if not jid:
+                continue
+            if r.get("verdict") == "REJECT":
+                # 只有硬结论才永久排除；规则放宽后旧的"经验不符"要允许重判
+                if str(r.get("reason") or "").startswith(hard_prefix):
+                    done.add(jid)
+                continue
+            # 真正投成功的、以及"已沟通过/职位关闭"这类不必再试的，才算处理完；
+            # 其余（未确认、按钮异常、风控）是临时失败，下次还可以重试
+            if r.get("status") in ("success", "skip"):
+                done.add(jid)
     return done
 
 
@@ -485,6 +493,8 @@ def print_plan(cands, dropped, tier_cnt, rules, top=25):
         print("   {0} | {1} | {2} | {3} | {4}".format(
             jt.TIER_LABEL.get(c["tier"], c["tier"]), c.get("city") or "-",
             c.get("title"), c.get("company"), c.get("salary")))
+    if len(cands) > top:
+        print("   …… 另有 {0} 条未展示".format(len(cands) - top))
 
 
 def main():
@@ -492,9 +502,11 @@ def main():
         description="BOSS直聘批量投递器（并发 + 分层 + 台账）",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__)
+    delivery = USER_PROFILE.get("delivery") or {}
     ap.add_argument("--budget", type=int, default=int(USER_PROFILE.get("daily_target") or 100),
                     help="本轮目标成功数（默认取画像 daily_target）")
-    ap.add_argument("--workers", type=int, default=3, help="并发标签页数，建议 2-3，越大风控越紧")
+    ap.add_argument("--workers", type=int, default=int(delivery.get("workers") or 3),
+                    help="并发标签页数，建议 2-3，越大风控越紧")
     ap.add_argument("--limit", type=int, default=600, help="本轮最多扫描多少候选")
     ap.add_argument("--minutes", type=float, default=0, help="时间上限（分钟），0=不限")
     ap.add_argument("--tier3-max", type=int, default=0, help="兜底档（教学/培训）最多投几单，0=不限")
@@ -509,6 +521,7 @@ def main():
     paths = Paths(args.state_dir)
     paths.ensure()
     rules = sel.get_rules()
+    CLICK_GAP[0] = float(delivery.get("click_gap_seconds") or 1.6)
 
     prof_act = (USER_PROFILE.get("boss_activity") or {})
     if args.max_activity_days is None:
@@ -526,8 +539,7 @@ def main():
     print("[状态] 画像 {0}｜候选池原始 {1} 条｜台账已成功 {2} 单".format(
         USER_PROFILE.get("user_name") or "-", len(cards), prog.delivered_count))
     print("[状态] 状态目录 {0}".format(paths.dir))
-    print_plan(cands, dropped, tier_cnt, rules,
-               top=len(cands) if args.dry_run else 15)
+    print_plan(cands, dropped, tier_cnt, rules, top=40)
 
     if args.dry_run:
         print("\n[dry-run] 以上是卡片层筛选结果，未打开浏览器、未投任何岗位。")
