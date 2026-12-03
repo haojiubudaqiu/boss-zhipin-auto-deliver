@@ -98,6 +98,10 @@ def salary_max_k(s):
     m = re.findall(r"([\d.]+)\s*元/天", text)
     if m:
         return max(float(x) for x in m) / 1000 * 22
+    # 「15000-40000元/月」这类不带 K 的写法，直接按元换算
+    m = re.findall(r"([\d.]+)\s*元/月", text)
+    if m:
+        return max(float(x) for x in m) / 1000
     return 0.0
 
 

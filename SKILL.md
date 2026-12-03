@@ -147,6 +147,7 @@ python scripts/batch_deliver.py --budget 100 --workers 3
 | `--workers` | 3 | 并发标签页数；2-3 稳，4 以上风控概率明显上升 |
 | `--tier3-max` | 0 | 兜底档（教学/培训）最多投几单，0 = 不限 |
 | `--max-activity-days` | 画像 | 招聘者超过多少天不活跃就跳过，0 = 不限 |
+| `--min-salary-k` | 0 | 薪资上限低于该值（K）直接跳过，面议保留。想"只投像样的"就设 6-8 |
 | `--minutes` | 0 | 时间上限，到点收尾 |
 | `--state-dir` | `~/.boss_zhipin_deliver` | 候选池、台账、进度都放这里 |
 | `--dry-run` | 关 | 只做卡片层筛选排序并打印清单 |

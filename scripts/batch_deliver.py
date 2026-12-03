@@ -483,7 +483,7 @@ def read_ledger_ids(paths):
     return done
 
 
-def build_candidates(paths, done, rules, limit=0):
+def build_candidates(paths, done, rules, limit=0, min_salary_k=0):
     cards = []
     for p in (paths.pool, paths.cache):
         for c in (load_json(p, []) or []):
@@ -501,6 +501,11 @@ def build_candidates(paths, done, rules, limit=0):
         tier, why = jt.classify(c, rules)
         if tier is None:
             dropped[why.split("「")[0].split("（")[0]] += 1
+            continue
+        # 薪资下限只做"筛掉明显低于预期"的用，面议(0)保留
+        smax = float(c.get("salary_max_k") or 0)
+        if min_salary_k and smax and smax < min_salary_k:
+            dropped["薪资偏低"] += 1
             continue
         c["tier"] = tier
         tier_cnt[tier] += 1
@@ -541,6 +546,8 @@ def main():
     ap.add_argument("--limit", type=int, default=600, help="本轮最多扫描多少候选")
     ap.add_argument("--minutes", type=float, default=0, help="时间上限（分钟），0=不限")
     ap.add_argument("--tier3-max", type=int, default=0, help="兜底档（教学/培训）最多投几单，0=不限")
+    ap.add_argument("--min-salary-k", type=float, default=0,
+                    help="薪资上限低于该值(K)的岗位直接跳过；面议不受影响（默认 0=不限）")
     ap.add_argument("--max-activity-days", type=int, default=None,
                     help="招聘者超过多少天不活跃就跳过，0=不限制（默认读画像 boss_activity）")
     ap.add_argument("--state-dir", default=DEFAULT_STATE_DIR, help="候选池/台账目录")
@@ -565,7 +572,8 @@ def main():
 
     prog = ProgressManager(paths.progress).load()
     done = set(prog.delivered_ids) | read_ledger_ids(paths)
-    cards, cands, dropped, tier_cnt = build_candidates(paths, done, rules, args.limit)
+    cards, cands, dropped, tier_cnt = build_candidates(
+        paths, done, rules, args.limit, args.min_salary_k)
 
     print("[状态] 画像 {0}｜候选池原始 {1} 条｜台账已成功 {2} 单".format(
         USER_PROFILE.get("user_name") or "-", len(cards), prog.delivered_count))
