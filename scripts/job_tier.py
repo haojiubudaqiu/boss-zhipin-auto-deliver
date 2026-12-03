@@ -88,7 +88,8 @@ def classify(card, rules=None):
         return None, "方向偏离（{0}）".format(hit)
 
     primary = bool(r.get("_primary_low")) and sel.hits(low, r["_primary_low"])
-    is_dev = primary or sel.hits(title, r.get("dev_title_keywords"))
+    soft = sel.hits(title, r.get("software_title_keywords"))
+    is_dev = primary or (soft and sel.hits(title, r.get("dev_title_keywords")))
     teach_role = sel.hits(title, r.get("teach_role_keywords"))
     teach_subject = bool(r.get("_teach_subject_low")) and sel.hits(low, r["_teach_subject_low"])
 
@@ -97,11 +98,20 @@ def classify(card, rules=None):
         if sel.hits(title, r.get("off_topic_keywords")) and not primary:
             return None, "非目标教学（跑题学科）"
         if r.get("teaching_fallback") and teach_subject:
+            allow = r.get("teach_city_allow") or []
+            city = sel.city_of(card.get("city"))
+            if allow and city not in allow:
+                return None, "教学岗地区不符（{0}）".format(city or "未知")
             return 3, "教学岗（兜底）"
         return None, "非目标岗（教学）"
 
     if not is_dev:
         return None, "非目标岗"
+
+    # 只写 Java/Python/前端，且完全没有目标方向词——不是我们要的岗
+    other = sel.first_hit(title, r.get("other_lang_keywords"))
+    if other and not primary:
+        return None, "其它语言方向（{0}）".format(other)
 
     if not exp or exp in FRESH_EXP or years == 0:
         return 1, "经验不限/应届"

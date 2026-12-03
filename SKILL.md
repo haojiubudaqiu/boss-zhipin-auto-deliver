@@ -183,11 +183,23 @@ city_codes.json         自补的城市码（可选）
 ```json
 "selection": {
   "primary_keywords": ["c++", "c语言", "c/c++"],
+  "software_title_keywords": ["软件", "嵌入式", "上位机", "qt", "驱动", "linux"],
+  "other_lang_keywords": ["java", "python", "前端", "vue"],
+  "skip_direction_keywords": ["硬件", "机械设计", "unity", "catia", "房地产"],
   "exclude_experience_over": 5,
   "teach_subject_keywords": ["编程", "计算机", "python"],
+  "teach_city_allow": ["黄冈", "鄂州", "武汉"],
   "city_priority": {"core": ["重庆", "成都"], "secondary": ["武汉"]}
 }
 ```
+
+三个容易踩的点：
+
+- `software_title_keywords`：**必须再命中一个软件方向词才算对口**。光有「工程师/开发/研发」
+  不够——硬件工程师、工艺工程师、地产开发经理都带这些字，旧版会把它们当一类投出去。
+- `other_lang_keywords`：标题写死 Java/前端、又没有目标方向词的，直接排除，省一次点击。
+- `teach_city_allow`：兜底教学岗的城市白名单（留空=不限）。想让教学岗只投家门口，
+  填几个城市就行，不会为了凑量把外地培训机构也投一遍。
 
 为什么这样分：1-3 年经验、编程老师这类岗位不是不能投，而是"排后面"。硬卡会把
 候选池砍到个位数，完全不卡又会把教学岗投在开发岗前面。

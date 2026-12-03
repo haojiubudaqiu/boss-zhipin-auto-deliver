@@ -144,6 +144,21 @@ def click_paced(session):
 
 
 # ------------------------------------------------------------------ 判定
+# JD 没写"c++"、但写了这些词，视为同源方向（嵌入式/上位机基本都是 C/C++）
+JD_DIRECTION_FALLBACK = [
+    "嵌入式", "上位机", "单片机", "驱动开发", "驱动程序", "内核", "固件",
+    "mfc", "qt", "linux应用", "linux c", "底层开发", "音视频", "sdk开发",
+]
+
+
+# JD 全文里出现就算方向不符的技术栈（只在明确的异构方向上）
+JD_HARD_SKIP = [
+    "ros2", "slam", "fpga", "ic验证", "芯片验证", "数字前端", "版图",
+    "catia", "solidworks", "unity", "ue4", "ue5", "虚幻引擎", "3d建模",
+    "plc编程", "组态王", "labview",
+]
+
+
 def judge(card, detail, tier, rules, max_activity_days=7):
     """详情页语义复核（分层感知）。返回 (verdict, 理由)。"""
     city = detail.get("city") or card.get("city") or ""
@@ -153,6 +168,7 @@ def judge(card, detail, tier, rules, max_activity_days=7):
     title = card.get("title") or detail.get("title") or ""
     jd = detail.get("jd") or ""
     days = detail.get("activity_days")
+    r_jd_skip = rules.get("jd_skip_direction_keywords") or JD_HARD_SKIP
 
     if sel.is_anon_company(company):
         return "REJECT", "匿名公司/代招"
@@ -185,9 +201,22 @@ def judge(card, detail, tier, rules, max_activity_days=7):
         return "APPROVE", "[兜底] " + headline
 
     primary = rules.get("_primary_low") or []
-    if primary and not sel.hits(jd + " " + title, primary):
-        return "REJECT", "JD 未提目标方向（{0}）".format("/".join(rules.get("primary_keywords"))[:20])
-    hit = sel.first_hit(jd, rules.get("skip_direction_keywords"))
+    if primary:
+        blob = jd + " " + title
+        if not sel.hits(blob, primary):
+            # 嵌入式/上位机/驱动类岗位的 JD 经常只写技术栈不写语言，
+            # 这类岗九成以上是 C/C++，算同源方向放行，别把对口岗当跑题。
+            fb = rules.get("jd_direction_fallback") or JD_DIRECTION_FALLBACK
+            if not sel.hits(blob, fb):
+                return "REJECT", "JD 未提目标方向（{0}）".format(
+                    "/".join(rules.get("primary_keywords"))[:20])
+    # 标题里的方向词已在卡片层判过；JD 全文只查"强排除"的技术栈，
+    # 不用「硬件/机械」这类泛词——嵌入式、上位机岗的 JD 里常写
+    # "配合硬件调试"，一刀切会把对口岗全砍掉。
+    hit = sel.first_hit(title, rules.get("skip_direction_keywords"))
+    if hit:
+        return "REJECT", "方向偏离（{0}）".format(hit)
+    hit = sel.first_hit(jd, r_jd_skip)
     if hit:
         return "REJECT", "方向偏离（{0}）".format(hit)
     if "硕士" in jd and "本科" not in jd:
@@ -429,8 +458,10 @@ def read_ledger_ids(paths):
     done = set()
     if not os.path.exists(paths.ledger):
         return done
+    # 只有"平台事实"和"明确不对口"才永久排除。
+    # "JD 未提目标方向"是规则判断，规则放宽后要允许重判，所以不放进来。
     hard_prefix = ("活跃度", "学历", "匿名", "排除机构", "非目标岗", "方向偏离",
-                   "JD", "职位已关闭", "教学岗实为销售")
+                   "JD 要求", "职位已关闭", "教学岗实为销售")
     with open(paths.ledger, encoding="utf-8") as f:
         for line in f:
             try:
