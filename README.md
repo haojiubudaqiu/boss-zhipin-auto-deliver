@@ -60,13 +60,25 @@ cp user_profile.example.json user_profile.json
 4. **先试跑**：
 
 ```bash
-python scripts/card_collector.py --pages 1          # 采一页候选
+python scripts/api_collector.py --group core --keywords "C++" --max-pages 2
 python scripts/batch_deliver.py --dry-run           # 看会投哪些，不投递
 python scripts/batch_deliver.py --budget 10         # 真投 10 单试试水
 python scripts/cleanup.py                           # 收尾：关页 + 删中间文件
 ```
 
-跑顺了再放开量：`python scripts/batch_deliver.py --budget 100 --workers 3`。
+跑顺了再放开量：
+
+```bash
+python scripts/api_collector.py --group core,secondary,tertiary --max-pages 3
+python scripts/batch_deliver.py --budget 150 --workers 3
+```
+
+> **采集为什么用 `api_collector.py`**：新版搜索页一屏只渲染 15 张卡片，`page` 参数
+> 无效、滚动也不触发加载，抓 DOM 一城最多拿到十几条。搜索接口
+> `/wapi/zpgeek/search/joblist.json` 一次 30 条、支持翻页，还额外返回
+> `skills`（技术栈）和 `proxyJob`（是否代招）——一城几百条，速度是 DOM 的十倍。
+> 请求密集时会返回 `code=37`（环境异常），脚本会自动重建页面会话并退避重试。
+> `card_collector.py` 保留作为接口被限流时的备选。
 
 > 想装成 Agent 技能（说一句话就开跑）：把整个目录放进 `~/.workbuddy/skills/`，
 > 之后直接说「按我的画像开始投递」。技能文档见 [SKILL.md](SKILL.md)。
@@ -94,16 +106,37 @@ python scripts/cleanup.py                           # 收尾：关页 + 删中�
 
 | 档位 | 含义 | 什么时候投 |
 |---|---|---|
-| 一类 | 目标方向 + 经验不限/应届 | 最先 |
-| 二类 | 目标方向或泛开发岗，带 1-3/3-5 年门槛 | 一类投完 |
+| 一类 | 标题或 `skills` 里明确写了目标方向 + 经验不限/应届 | 最先 |
+| 二类 | 目标方向但带 1-3/3-5 年门槛，或技术栈对口的泛开发岗 | 一类投完 |
 | 三类 | 教学/培训（默认要求「编程/计算机」相关） | 前两档没量了才用，可设配额 |
-| 排除 | 销售客服行政、匿名/外包/大厂、硕博、5 年以上、跑题学科 | 永不 |
+| 排除 | 销售客服行政、匿名/外包/大厂、硕博、5 年以上、跑题学科、时薪兼职 | 永不 |
 
-同档内再按 **城市优先级 → 薪资倒序** 排。城市优先级就写在配置里：
+档位内部再排：
+
+```
+档位 > 是否校招/实习 > 城市等级 > 薪资倒序
+```
+
+- **档位最硬**：岗位方向匹配永远压过城市，外地对口岗排在本地泛开发岗前面。
+- **校招/实习加分**：标题含「校招/秋招/2027届/应届/实习」的优先。对在校生和应届生，
+  这类岗位的回复率远高于「经验不限」的社招岗。
+- **城市只是排序微调**，分四级，写在配置里：
 
 ```json
-"city_priority": {"core": ["重庆", "成都"], "secondary": ["武汉", "黄冈"]}
+"city_priority": {
+  "core": ["重庆", "成都"],
+  "secondary": ["武汉", "宜昌", "绵阳"],
+  "tertiary": ["深圳", "上海", "北京", "广州", "杭州", "苏州", "南京", "东莞", "惠州"]
+}
 ```
+
+为什么要有 `tertiary` 这一档：C++ / 嵌入式的岗位密度最高的就是长三角、珠三角和一线，
+校招名额也集中在那里。只盯着本地一两个省，很容易在本地岗位淘干后陷入"没得投"。
+**但城市只影响同档内的出场顺序，不会把外地岗位排除掉。**
+
+同档内还有一层**城市组轮转**：不是"本地投完才轮到外地"，而是按
+`core : secondary : tertiary : 其他 = 2:2:2:1` 的权重轮流取。否则本地候选动辄上千条，
+一天 150 单会被本地全部吃掉，发达地区一条都轮不到。想关掉这层用 `--no-balance`。
 
 设计取舍：**1-3 年经验、编程老师这类岗位不是不能投，而是"排后面"**。
 硬卡会把候选池砍到个位数，完全不卡又会让教学岗抢在开发岗前面。

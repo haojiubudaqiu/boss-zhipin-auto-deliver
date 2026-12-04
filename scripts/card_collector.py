@@ -168,12 +168,25 @@ def city_code_map(state_dir):
     return m
 
 
-def resolve_cities(spec, state_dir):
-    """解析 --cities：支持 "重庆,成都" 或 "重庆:101040100"；空则用 profile。"""
+GROUP_PRIORITY = {"core": {1}, "secondary": {2}, "tertiary": {3}}
+
+
+def resolve_cities(spec, state_dir, group=""):
+    """解析 --cities：支持 "重庆,成都" 或 "重庆:101040100"；空则用 profile。
+
+    group 可按画像里的 priority 过滤：core(1) / secondary(2) / tertiary(3)，
+    逗号可多选，留空或 all 表示全选。
+    """
     cmap = city_code_map(state_dir)
     if not spec:
         prof = sel.load_profile()
-        names = [c.get("name") for c in (prof.get("cities") or []) if isinstance(c, dict)]
+        items = [c for c in (prof.get("cities") or []) if isinstance(c, dict)]
+        if group and group.strip().lower() not in ("", "all"):
+            want = set()
+            for g in group.split(","):
+                want |= GROUP_PRIORITY.get(g.strip().lower(), set())
+            items = [c for c in items if int(c.get("priority") or 2) in want]
+        names = [c.get("name") for c in items]
         if not names and prof.get("target_city"):
             names = [prof["target_city"]]
         spec = ",".join([n for n in names if n])
@@ -274,6 +287,9 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__)
     ap.add_argument("--cities", default="", help='城市，逗号分隔；可带城市码如 "重庆:101040100"')
+    ap.add_argument("--group", default="",
+                    help="按画像 cities 的 priority 取城市：core / secondary / tertiary，"
+                         "可逗号多选，如 core,tertiary；不填则全选")
     ap.add_argument("--keywords", "--kw", dest="keywords", default="",
                     help="搜索关键词，逗号分隔；默认取 profile 的 search_keywords 前 3 个")
     ap.add_argument("--pages", type=int, default=1, help="每个关键词翻几页（每页约 15 条）")
@@ -284,7 +300,7 @@ def main():
     args = ap.parse_args()
 
     os.makedirs(args.state_dir, exist_ok=True)
-    cities, missing = resolve_cities(args.cities, args.state_dir)
+    cities, missing = resolve_cities(args.cities, args.state_dir, args.group)
     if missing:
         print("[!] 这些城市没有城市码，已跳过：{0}".format("、".join(missing)))
         print("    补法：打开 zhipin.com 切到该城市，地址栏 ?city= 后面的数字，写进 "

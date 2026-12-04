@@ -483,7 +483,55 @@ def read_ledger_ids(paths):
     return done
 
 
-def build_candidates(paths, done, rules, limit=0, min_salary_k=0):
+# 标题里出现这些词，说明是校招/应届/实习转正岗——对在校生和应届生
+# 命中率远高于"经验不限"的社招岗，同一档位内优先投。
+FRESH_HINT = ("校招", "校园", "秋招", "春招", "2026届", "2027届", "26届", "27届",
+              "应届", "实习", "管培", "储备干部")
+
+
+def is_fresh_job(card):
+    title = card.get("title") or ""
+    return 1 if any(k in title for k in FRESH_HINT) else 0
+
+
+def is_hourly(card):
+    """时薪岗基本都是兼职/外包按小时结算，画像里明确不投。"""
+    sal = card.get("salary") or ""
+    return ("元/时" in sal) or ("元/小时" in sal) or ("/h" in sal.lower())
+
+
+# 同一档位内各城市组的取样权重：核心区 : 次优先 : 发达城市带 : 其他
+# 做成轮转而不是"本地投完再外地"，是因为湖北+川渝的候选动辄七八百条，
+# 按优先级平铺排序时 150 单会被本地岗位全部吃掉，发达地区的 C++ 岗
+# 一条都轮不到——这正是之前北上广深杭苏投得太少的原因。
+CITY_WEIGHTS = (2, 2, 2, 1)
+
+
+def balance_by_city(cands, weights=CITY_WEIGHTS):
+    """同一档位内按城市组轮转交错，保证外地岗位有稳定出场机会。
+
+    cands 需已按 (tier, city_rank, 薪资) 排好序。返回重新交错后的列表：
+    档位顺序不变（一类永远在前），档位内部各城市组按权重轮流取。
+    """
+    out = []
+    for tier in sorted({c.get("tier") or 9 for c in cands}):
+        buckets = {}
+        for c in cands:
+            if (c.get("tier") or 9) != tier:
+                continue
+            buckets.setdefault(c.get("city_rank", 3), []).append(c)
+        idx = {g: 0 for g in buckets}
+        while any(idx[g] < len(buckets[g]) for g in buckets):
+            for g in sorted(buckets):
+                take = weights[g] if g < len(weights) else 1
+                for _ in range(take):
+                    if idx[g] < len(buckets[g]):
+                        out.append(buckets[g][idx[g]])
+                        idx[g] += 1
+    return out
+
+
+def build_candidates(paths, done, rules, limit=0, min_salary_k=0, balance=True):
     cards = []
     for p in (paths.pool, paths.cache):
         for c in (load_json(p, []) or []):
@@ -502,6 +550,9 @@ def build_candidates(paths, done, rules, limit=0, min_salary_k=0):
         if tier is None:
             dropped[why.split("「")[0].split("（")[0]] += 1
             continue
+        if is_hourly(c):
+            dropped["时薪/兼职"] += 1
+            continue
         # 薪资下限只做"筛掉明显低于预期"的用，面议(0)保留
         smax = float(c.get("salary_max_k") or 0)
         if min_salary_k and smax and smax < min_salary_k:
@@ -511,8 +562,15 @@ def build_candidates(paths, done, rules, limit=0, min_salary_k=0):
         tier_cnt[tier] += 1
         cands.append(c)
 
-    cands.sort(key=lambda x: (x["tier"], sel.city_rank(x.get("city"), rules),
+    for c in cands:
+        c["city_rank"] = sel.city_rank(c.get("city"), rules)
+        c["fresh"] = is_fresh_job(c)
+    # 档位 > 是否校招/实习 > 城市 > 薪资。城市排在岗位和岗位性质之后，
+    # 就是"岗位 c++ 开发 > 地区"的落地方式。
+    cands.sort(key=lambda x: (x["tier"], -x["fresh"], x["city_rank"],
                               -float(x.get("salary_max_k") or 0)))
+    if balance:
+        cands = balance_by_city(cands)
     if limit:
         cands = cands[:limit]
     return cards, cands, dropped, tier_cnt
@@ -546,8 +604,12 @@ def main():
     ap.add_argument("--limit", type=int, default=600, help="本轮最多扫描多少候选")
     ap.add_argument("--minutes", type=float, default=0, help="时间上限（分钟），0=不限")
     ap.add_argument("--tier3-max", type=int, default=0, help="兜底档（教学/培训）最多投几单，0=不限")
-    ap.add_argument("--min-salary-k", type=float, default=0,
-                    help="薪资上限低于该值(K)的岗位直接跳过；面议不受影响（默认 0=不限）")
+    ap.add_argument("--no-balance", action="store_true",
+                    help="关闭同档内的城市轮转（默认开启：本地与外地岗位交替出场）")
+    ap.add_argument("--min-salary-k", type=float,
+                    default=float(USER_PROFILE.get("min_salary_k") or 0),
+                    help="薪资上限低于该值(K)的岗位直接跳过；面议不受影响"
+                         "（默认取画像 min_salary_k，0=不限）")
     ap.add_argument("--max-activity-days", type=int, default=None,
                     help="招聘者超过多少天不活跃就跳过，0=不限制（默认读画像 boss_activity）")
     ap.add_argument("--state-dir", default=DEFAULT_STATE_DIR, help="候选池/台账目录")
@@ -573,7 +635,7 @@ def main():
     prog = ProgressManager(paths.progress).load()
     done = set(prog.delivered_ids) | read_ledger_ids(paths)
     cards, cands, dropped, tier_cnt = build_candidates(
-        paths, done, rules, args.limit, args.min_salary_k)
+        paths, done, rules, args.limit, args.min_salary_k, not args.no_balance)
 
     print("[状态] 画像 {0}｜候选池原始 {1} 条｜台账已成功 {2} 单".format(
         USER_PROFILE.get("user_name") or "-", len(cards), prog.delivered_count))

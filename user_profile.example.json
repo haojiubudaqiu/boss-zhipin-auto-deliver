@@ -1,69 +1,287 @@
 {
-  "_说明": "本文件是技能唯一的用户数据源。首次使用：复制为 user_profile.json，按自己情况改。必改项——target_city / city_code / search_keywords / daily_target / selection.primary_keywords。其余留空或保持默认即可。",
-
+  "_说明": "复制成 user_profile.json 后按自己情况改。最少要改 6 项：user_name、role_summary、experience、search_keywords、daily_target、selection.primary_keywords。cities 的 priority 决定采集与排序：1=通勤圈、2=次优先、3=发达城市带。",
   "user_name": "",
   "role_summary": "C++ 后端开发，应届/1-3 年",
   "experience": "应届毕业生，C++/Linux 项目经历",
   "domain_description": "想找 C/C++ 开发岗：客户端、服务端、嵌入式、音视频、游戏后端均可；不接受纯销售、实施、外包驻场；不考虑需要 5 年以上经验的资深岗。",
-
   "target_city": "重庆",
   "city_code": "101040100",
   "cities": [
-    {"name": "重庆", "code": "101040100", "priority": 1},
-    {"name": "成都", "code": "101270100", "priority": 1},
-    {"name": "武汉", "code": "101200100", "priority": 2}
+    {
+      "name": "重庆",
+      "code": "101040100",
+      "priority": 1
+    },
+    {
+      "name": "成都",
+      "code": "101270100",
+      "priority": 1
+    },
+    {
+      "name": "武汉",
+      "code": "101200100",
+      "priority": 2
+    },
+    {
+      "name": "深圳",
+      "code": "101280600",
+      "priority": 3
+    },
+    {
+      "name": "上海",
+      "code": "101020100",
+      "priority": 3
+    },
+    {
+      "name": "北京",
+      "code": "101010100",
+      "priority": 3
+    },
+    {
+      "name": "杭州",
+      "code": "101210100",
+      "priority": 3
+    },
+    {
+      "name": "苏州",
+      "code": "101190400",
+      "priority": 3
+    },
+    {
+      "name": "东莞",
+      "code": "101281600",
+      "priority": 3
+    },
+    {
+      "name": "惠州",
+      "code": "101280300",
+      "priority": 3
+    }
   ],
-
-  "search_keywords": ["C++", "C++开发", "C语言"],
+  "search_keywords": [
+    "C++",
+    "C++开发",
+    "C语言"
+  ],
   "daily_target": 100,
   "min_salary_k": 0,
   "session_name": "boss-main",
-
-  "prefer": ["C++", "C语言", "后端开发", "客户端开发", "嵌入式"],
-  "avoid": ["销售", "实施", "驻场", "外包", "课程顾问", "电话客服"],
+  "prefer": [
+    "C++",
+    "C语言",
+    "后端开发",
+    "客户端开发",
+    "嵌入式"
+  ],
+  "avoid": [
+    "销售",
+    "实施",
+    "驻场",
+    "外包",
+    "课程顾问",
+    "电话客服"
+  ],
   "prefer_no_big_company": true,
   "prefer_no_headhunter": true,
   "anon_company_forbidden": true,
   "anon_company_rule": "公司名以「某」开头，或含某大型/某知名/某中型/某上市等模糊指代，视为猎头代招/匿名岗位，一律不投。",
-
   "boss_activity": {
     "enabled": true,
     "max_inactive_days": 7,
     "hard_filter": true,
     "note": "招聘者活跃度过滤。max_inactive_days 天内没上线的不投；hard_filter=false 时只标注不拦截；解析不到活跃度一律放行。"
   },
-
   "selection": {
     "_说明": "选岗分层规则。只写你要改的项，其余继承默认值。详见 scripts/selection.py。",
-    "primary_keywords": ["c++", "c语言", "c/c++", "cpp"],
-    "dev_title_keywords": ["开发", "研发", "工程师", "程序员", "架构", "软件", "技术", "算法", "后端", "服务端", "客户端", "编程"],
-    "teach_subject_keywords": ["编程", "计算机", "软件", "python", "java", "c++", "信奥", "信息学", "少儿编程", "机器人编程", "开发讲师", "技术讲师"],
-    "teach_role_keywords": ["讲师", "老师", "教师", "助教", "教学", "培训师", "教练", "答疑", "教研"],
-    "off_topic_keywords": ["物理", "化学", "数学", "语文", "英语", "日语", "韩语", "音乐", "美术", "舞蹈", "书法", "政治", "历史", "地理", "生物", "雅思", "托福", "考研", "公务员", "驾照", "健身", "钢琴"],
-    "exclude_title_keywords": ["销售", "导购", "营业员", "客服", "主播", "合伙人", "行政", "人事", "财务", "会计", "文员", "店员", "实施", "售前", "售后", "美工", "设计师", "课程顾问", "运营", "市场"],
+    "primary_keywords": [
+      "c++",
+      "c语言",
+      "c/c++",
+      "cpp"
+    ],
+    "dev_title_keywords": [
+      "开发",
+      "研发",
+      "工程师",
+      "程序员",
+      "架构",
+      "软件",
+      "技术",
+      "算法",
+      "后端",
+      "服务端",
+      "客户端",
+      "编程"
+    ],
+    "teach_subject_keywords": [
+      "编程",
+      "计算机",
+      "软件",
+      "python",
+      "java",
+      "c++",
+      "信奥",
+      "信息学",
+      "少儿编程",
+      "机器人编程",
+      "开发讲师",
+      "技术讲师"
+    ],
+    "teach_role_keywords": [
+      "讲师",
+      "老师",
+      "教师",
+      "助教",
+      "教学",
+      "培训师",
+      "教练",
+      "答疑",
+      "教研"
+    ],
+    "off_topic_keywords": [
+      "物理",
+      "化学",
+      "数学",
+      "语文",
+      "英语",
+      "日语",
+      "韩语",
+      "音乐",
+      "美术",
+      "舞蹈",
+      "书法",
+      "政治",
+      "历史",
+      "地理",
+      "生物",
+      "雅思",
+      "托福",
+      "考研",
+      "公务员",
+      "驾照",
+      "健身",
+      "钢琴"
+    ],
+    "exclude_title_keywords": [
+      "销售",
+      "导购",
+      "营业员",
+      "客服",
+      "主播",
+      "合伙人",
+      "行政",
+      "人事",
+      "财务",
+      "会计",
+      "文员",
+      "店员",
+      "实施",
+      "售前",
+      "售后",
+      "美工",
+      "设计师",
+      "课程顾问",
+      "运营",
+      "市场"
+    ],
     "exclude_company_keywords": [],
-    "exclude_degree_keywords": ["硕士", "博士", "研究生", "MBA"],
+    "exclude_degree_keywords": [
+      "硕士",
+      "博士",
+      "研究生",
+      "MBA"
+    ],
     "exclude_experience_over": 5,
-    "skip_direction_keywords": ["ros2", "slam", "芯片验证", "验证工程师", "大模型推理", "深度学习框架", "算法研究员", "fpga", "ic验证", "数字前端", "版图"],
+    "skip_direction_keywords": [
+      "ros2",
+      "slam",
+      "芯片验证",
+      "验证工程师",
+      "大模型推理",
+      "深度学习框架",
+      "算法研究员",
+      "fpga",
+      "ic验证",
+      "数字前端",
+      "版图"
+    ],
     "city_priority": {
-      "core": ["重庆", "成都", "绵阳", "德阳", "宜宾", "泸州", "南充", "达州", "自贡", "内江", "乐山", "眉山", "遂宁", "广安", "雅安", "广元", "巴中", "资阳", "攀枝花", "西昌"],
-      "secondary": ["武汉", "黄冈", "宜昌", "襄阳", "孝感", "荆州", "黄石", "十堰", "鄂州", "荆门", "咸宁", "随州", "恩施", "仙桃", "潜江", "天门"]
+      "core": [
+        "重庆",
+        "成都"
+      ],
+      "secondary": [
+        "武汉",
+        "黄冈",
+        "宜昌",
+        "襄阳"
+      ],
+      "tertiary": [
+        "深圳",
+        "上海",
+        "北京",
+        "广州",
+        "杭州",
+        "苏州",
+        "南京",
+        "无锡",
+        "宁波",
+        "东莞",
+        "佛山",
+        "惠州",
+        "珠海",
+        "中山",
+        "合肥",
+        "长沙",
+        "西安",
+        "郑州"
+      ]
     },
     "teaching_fallback": true,
-    "jd_experience_floor": {"tier1": 3, "tier2": 5}
+    "jd_experience_floor": {
+      "tier1": 3,
+      "tier2": 5
+    },
+    "teach_city_allow": [
+      "重庆",
+      "成都"
+    ]
   },
-
   "delivery": {
     "_说明": "批量投递器默认参数，命令行可覆盖。",
     "workers": 3,
     "click_gap_seconds": 1.6,
     "max_activity_days": 7
   },
-
-  "core_prefer": ["C++", "C语言", "后端开发", "客户端开发", "嵌入式"],
-  "generic_prefer": ["开发", "研发", "工程师", "后端", "服务端", "客户端"],
-  "black_title": ["销售", "客服", "实施", "售前", "售后", "课程顾问", "电话客服"],
-  "black_industry": ["人力中介", "劳务派遣", "职业培训"],
+  "core_prefer": [
+    "C++",
+    "C语言",
+    "后端开发",
+    "客户端开发",
+    "嵌入式"
+  ],
+  "generic_prefer": [
+    "开发",
+    "研发",
+    "工程师",
+    "后端",
+    "服务端",
+    "客户端"
+  ],
+  "black_title": [
+    "销售",
+    "客服",
+    "实施",
+    "售前",
+    "售后",
+    "课程顾问",
+    "电话客服"
+  ],
+  "black_industry": [
+    "人力中介",
+    "劳务派遣",
+    "职业培训"
+  ],
   "part_time_policy": {
     "allowed": false,
     "hurdle": "只找全职；兼职/日结/时薪岗一律不投。",

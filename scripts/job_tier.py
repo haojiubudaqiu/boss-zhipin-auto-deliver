@@ -87,7 +87,12 @@ def classify(card, rules=None):
     if hit:
         return None, "方向偏离（{0}）".format(hit)
 
-    primary = bool(r.get("_primary_low")) and sel.hits(low, r["_primary_low"])
+    # 接口通道会带 skills（岗位技术栈），比标题可靠得多：标题写「后端开发」
+    # 看不出语言，skills 里却常常直接列着 c++。有 skills 就以它为准。
+    skill_txt = " ".join([str(x).lower() for x in (card.get("skills") or [])])
+    skill_primary = bool(skill_txt) and bool(sel.hits(skill_txt, r.get("_primary_low") or []))
+
+    primary = skill_primary or (bool(r.get("_primary_low")) and sel.hits(low, r["_primary_low"]))
     soft = sel.hits(title, r.get("software_title_keywords"))
     is_dev = primary or (soft and sel.hits(title, r.get("dev_title_keywords")))
     teach_role = sel.hits(title, r.get("teach_role_keywords"))
@@ -113,8 +118,19 @@ def classify(card, rules=None):
     if other and not primary:
         return None, "其它语言方向（{0}）".format(other)
 
+    # skills 明确列了别的语言、又完全没有 C/C++——投了也聊不到一起
+    if skill_txt and not primary:
+        other = sel.first_hit(skill_txt, r.get("other_lang_keywords"))
+        if other:
+            return None, "技术栈不符（{0}）".format(other)
+
+    # 一类只给「标题直接写了 C++/C」的应届/经验不限岗。
+    # 光靠「经验不限」就进一类的话，网络工程师、软件推广、金蝶实施这些
+    # 泛开发岗会挤在队首，把真正对口的 C++ 岗推到后面。
     if not exp or exp in FRESH_EXP or years == 0:
-        return 1, "经验不限/应届"
+        if primary:
+            return 1, "C++应届/经验不限"
+        return 2, "泛开发应届（待 JD 校验）"
     if primary:
         return 2, "方向匹配/{0}".format(exp)
     return 2, "泛开发/{0}".format(exp)

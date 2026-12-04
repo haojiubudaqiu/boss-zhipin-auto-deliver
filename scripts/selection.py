@@ -50,8 +50,8 @@ DEFAULT_RULES = {
     # 必须再命中一个软件方向词，才算真的对口。
     "software_title_keywords": [
         "软件", "后端", "服务端", "客户端", "嵌入式", "上位机", "单片机",
-        "qt", "mfc", "驱动", "底层", "sdk", "音视频", "网络", "协议",
-        "linux", "windows", "算法", "程序开发", "开发工程师", "研发工程师",
+        "qt", "mfc", "驱动", "底层", "sdk", "音视频", "网络编程", "协议",
+        "linux", "windows", "算法", "程序开发",
     ],
 
     # 明明写着别的语言/技术栈、又没有目标方向词的岗位——投了也聊不到一起
@@ -82,8 +82,10 @@ DEFAULT_RULES = {
     # 方向偏离（JD 里出现就放弃）
     "skip_direction_keywords": [],
 
-    # 城市优先级：core 最优先，secondary 次之，其余最后
-    "city_priority": {"core": [], "secondary": []},
+    # 城市优先级：core 最优先，secondary 次之，tertiary（发达城市带）再次，
+    # 其余垫底。注意这**只影响同档位内的排序**，不会把外地岗位直接排除；
+    # 岗位匹配度（tier）永远比城市重要。
+    "city_priority": {"core": [], "secondary": [], "tertiary": []},
 
     # 三类兜底是否启用
     "teaching_fallback": True,
@@ -168,20 +170,24 @@ def get_rules(profile=None, refresh=False):
 
     # 城市优先级支持两种写法：selection.city_priority，或顶层 cities[{name,priority}]
     cp = rules.get("city_priority") or {}
-    if not cp.get("core") and not cp.get("secondary"):
-        core, secondary = [], []
+    if not any(cp.get(k) for k in ("core", "secondary", "tertiary")):
+        core, secondary, tertiary = [], [], []
         for c in (prof.get("cities") or []):
             if not isinstance(c, dict):
                 continue
             name = str(c.get("name") or "").strip()
             if not name:
                 continue
-            if int(c.get("priority") or 2) == 1:
+            pr = int(c.get("priority") or 2)
+            if pr == 1:
                 core.append(name)
+            elif pr == 3:
+                tertiary.append(name)
             else:
                 secondary.append(name)
-        if core or secondary:
-            rules["city_priority"] = {"core": core, "secondary": secondary}
+        if core or secondary or tertiary:
+            rules["city_priority"] = {"core": core, "secondary": secondary,
+                                      "tertiary": tertiary}
 
     # 预先把需要大小写不敏感匹配的列表降为小写
     rules["_primary_low"] = _lower_all(rules.get("primary_keywords"))
@@ -222,8 +228,15 @@ def city_of(raw):
     return re.sub(r"[·\s].*$", "", raw or "").strip()
 
 
+CITY_RANK_LABEL = {0: "核心区", 1: "次优先", 2: "发达城市带", 3: "其他"}
+
+
 def city_rank(city, rules=None):
-    """0 = 最优先（core），1 = 次优先（secondary），2 = 其余。"""
+    """城市分四级：0 核心区 / 1 次优先 / 2 发达城市带 / 3 其他。
+
+    这个值只用于**同一档位内部**的排序和轮转，不是硬门槛——
+    外地的好岗位照样会投，只是排在本地后面一点。
+    """
     r = rules or get_rules()
     c = city or ""
     cp = r.get("city_priority") or {}
@@ -231,7 +244,9 @@ def city_rank(city, rules=None):
         return 0
     if any(x and x in c for x in (cp.get("secondary") or [])):
         return 1
-    return 2
+    if any(x and x in c for x in (cp.get("tertiary") or [])):
+        return 2
+    return 3
 
 
 def experience_years(exp):
@@ -271,8 +286,9 @@ def describe(rules=None):
         "方向词=" + ("/".join(r.get("primary_keywords") or []) or "不限"),
         "排除公司={0}个".format(len(r.get("exclude_company_keywords") or [])),
         "资深门槛>={0}年".format(r.get("exclude_experience_over")),
-        "城市优先级=" + ("/".join(cp.get("core") or []) or "-") +
-        (" > " + "/".join(cp.get("secondary") or []) if cp.get("secondary") else ""),
+        "城市优先级=" + " > ".join(
+            "/".join(cp.get(k) or []) for k in ("core", "secondary", "tertiary")
+            if cp.get(k)) if any(cp.get(k) for k in ("core", "secondary", "tertiary")) else "城市优先级=不限",
         "兜底教学=" + ("开" if r.get("teaching_fallback") and r.get("teach_subject_keywords") else "关"),
     ]
     return " | ".join(parts)
