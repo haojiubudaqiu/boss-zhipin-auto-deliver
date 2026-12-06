@@ -139,6 +139,40 @@ python scripts/batch_deliver.py --dry-run
 python scripts/batch_deliver.py --budget 150 --workers 3
 ```
 
+#### 每日必做：先补采，再投递
+
+投递不是从昨天剩下的池子里继续挑。**每天开工的第一件事一定是补采**，否则一类岗
+会在两三天内被投空，结果是"想投本地却全是外地岗"——这不是排序策略的问题，是池子里
+本地岗真的没了。
+
+固定动作，按顺序跑三批（一批比一批往外扩）：
+
+```bash
+# 1) 通勤圈（画像里 priority=1 的城市）：本地机会的主来源
+python scripts/api_collector.py --group core --max-pages 4 --per-city-stop 90
+
+# 2) 次优先区（川渝 + 省内其他）：本地机会的第二来源
+python scripts/api_collector.py --group secondary --max-pages 3 --per-city-stop 70
+
+# 3) 发达城市带，挑昨天没采完/没采过的城市补
+python scripts/api_collector.py --cities "广州,苏州,南京,西安,成都,重庆,长沙,合肥" --max-pages 2 --per-city-stop 60
+```
+
+补完看分层，再决定投不投：
+
+```bash
+python scripts/batch_deliver.py --dry-run --limit 600    # 打印分层、城市分布、前 40 条
+```
+
+判据：**一类（最匹配）够不够覆盖今天的目标**。一类不足目标数时，说明 C++ 对口岗
+已经投得差不多了，此时应该继续补采而不是硬投二类——二类多是"方向对但要求 1-3 年"，
+回复率明显低。
+
+> 经验值：风控大约每 2-3 页触发一次（`code=37`），脚本会自动重建会话并停 25 秒，
+> 属正常现象；连续失败的个别城市（常见于小城市）放弃即可，不必重试。
+> 一天补 800-1000 条通常能把候选池从"一类见底"拉回"一类够投"。
+```
+
 **两个采集器怎么选**
 
 | | `api_collector.py` | `card_collector.py` |
@@ -178,6 +212,23 @@ deliver_ledger.jsonl    每单一行：jobId / 分层 / 判定 / 状态 / 原因
 stream_progress.json    成功台账（与串行流程共用，finish 用它出汇总页）
 city_codes.json         自补的城市码（可选）
 ```
+
+**多账号**：一个账号一个 `--state-dir`（如 `~/.boss_zhipin_deliver/acc2`），台账、候选池、
+进度各自独立；候选池可以复制过去共用，台账绝不能共用，否则会互相把岗位当"已投"跳过。
+
+切换账号后**必须先确认身份再投**，否则会把额度浪费在已经投过的岗位上：
+
+- 页面右上角的名字往往两个号一样（同一个人两个账号），不能靠名字判断。
+- 看 `localStorage` 的 `ka-uid` 最稳，首次记下基线，之后切换账号对比即可：
+
+```python
+w.evaluate("JSON.stringify({uid:(localStorage.getItem('ka-uid')||'')})")
+```
+
+- 辅助判断：找一个「账号 A 投成功、账号 B 从未成功」的岗位开详情页。
+  显示「继续沟通」= 当前是 A，显示「立即沟通」= 当前是 B。
+  **注意**：两本台账岗位高度重合时（都从同一个池子头部开始投），这个判据会互相矛盾，
+  必须多测几条取多数，别只看一条就下结论。
 
 退出码：`0` 正常｜`2` 没候选或配置缺失｜`3` 浏览器扩展连不上。
 
