@@ -92,7 +92,17 @@ def classify(card, rules=None):
     skill_txt = " ".join([str(x).lower() for x in (card.get("skills") or [])])
     skill_primary = bool(skill_txt) and bool(sel.hits(skill_txt, r.get("_primary_low") or []))
 
-    primary = skill_primary or (bool(r.get("_primary_low")) and sel.hits(low, r["_primary_low"]))
+    # 标题自己写没写 C/C++：一类最硬的凭据。
+    title_primary = bool(r.get("_primary_low")) and sel.hits(low, r["_primary_low"])
+
+    # 标题没写 C++、但本身是 C++ 的典型方向（嵌入式/上位机/Qt/客户端…）时，
+    # skills 里明确列了 c++ 也算对口。这里刻意剔掉「算法」：
+    # NLP算法、视觉算法这类岗的 skills 几乎都带 c++，但它们不是 C++ 开发岗，
+    # 混进一类会把真正对口的岗挤出名额。
+    cpp_dir_kw = [k for k in (r.get("software_title_keywords") or []) if k != "算法"]
+    cpp_direction = bool(skill_primary) and sel.hits(title, cpp_dir_kw)
+
+    primary = skill_primary or title_primary
     soft = sel.hits(title, r.get("software_title_keywords"))
     is_dev = primary or (soft and sel.hits(title, r.get("dev_title_keywords")))
     teach_role = sel.hits(title, r.get("teach_role_keywords"))
@@ -127,8 +137,10 @@ def classify(card, rules=None):
     # 一类只给「标题直接写了 C++/C」的应届/经验不限岗。
     # 光靠「经验不限」就进一类的话，网络工程师、软件推广、金蝶实施这些
     # 泛开发岗会挤在队首，把真正对口的 C++ 岗推到后面。
+    # 同理，只靠 skills 命中也不给一类：标题写「NLP算法工程师」的岗，skills 里
+    # 往往也列着 c++，但那不是 C++ 岗。这类留在二类，排在真正对口岗之后。
     if not exp or exp in FRESH_EXP or years == 0:
-        if primary:
+        if title_primary or cpp_direction:
             return 1, "C++应届/经验不限"
         return 2, "泛开发应届（待 JD 校验）"
     if primary:
