@@ -449,20 +449,31 @@ def worker(wid, tasks, state, paths, prog, pm_lock, rules, max_activity_days):
 
 
 # ------------------------------------------------------------------ 候选
-def read_ledger_ids(paths):
+def read_ledger_ids(paths, extra_ledgers=()):
     """从台账恢复"已处理"，但只把硬结论永久排除。
 
     规则放宽（比如把 1-3 年从排除改成二类）后，旧的"经验不符"拒绝应该允许重判，
     否则候选池会越跑越窄。
+
+    extra_ledgers：额外要合并进来的台账路径（多账号场景用 --exclude-ledger 传入）。
+    两个账号若共用候选池、又都从池子头部投，前 150 单会大比例重合——同一个 HR
+    收到两个账号的招呼，既浪费沟通名额又容易被判定为骚扰。合并进来即可互相避让。
     """
     done = set()
-    if not os.path.exists(paths.ledger):
+    for lp in [paths.ledger] + [str(x) for x in extra_ledgers]:
+        done |= _read_one_ledger(lp)
+    return done
+
+
+def _read_one_ledger(ledger_path):
+    done = set()
+    if not ledger_path or not os.path.exists(ledger_path):
         return done
     # 只有"平台事实"和"明确不对口"才永久排除。
     # "JD 未提目标方向"是规则判断，规则放宽后要允许重判，所以不放进来。
     hard_prefix = ("活跃度", "学历", "匿名", "排除机构", "非目标岗", "方向偏离",
                    "JD 要求", "职位已关闭", "教学岗实为销售")
-    with open(paths.ledger, encoding="utf-8") as f:
+    with open(ledger_path, encoding="utf-8") as f:
         for line in f:
             try:
                 r = json.loads(line)
@@ -613,6 +624,9 @@ def main():
     ap.add_argument("--max-activity-days", type=int, default=None,
                     help="招聘者超过多少天不活跃就跳过，0=不限制（默认读画像 boss_activity）")
     ap.add_argument("--state-dir", default=DEFAULT_STATE_DIR, help="候选池/台账目录")
+    ap.add_argument("--exclude-ledger", default="",
+                    help="额外排除的台账（逗号分隔）。多账号共用候选池时，"
+                         "指向另一账号的 deliver_ledger.jsonl，避免两个号投同一个 HR")
     ap.add_argument("--dry-run", action="store_true",
                     help="只做卡片层筛选与排序，打印将要投的清单，不打开浏览器、不投递")
     ap.add_argument("--keep-tabs", action="store_true", help="结束后不关标签页（默认会关）")
@@ -633,7 +647,12 @@ def main():
         max_activity_days = args.max_activity_days
 
     prog = ProgressManager(paths.progress).load()
-    done = set(prog.delivered_ids) | read_ledger_ids(paths)
+    extra_ledgers = [os.path.expanduser(x.strip())
+                     for x in (args.exclude_ledger or "").split(",") if x.strip()]
+    done = set(prog.delivered_ids) | read_ledger_ids(paths, extra_ledgers)
+    if extra_ledgers:
+        print("[排除] 已合并 {0} 份外部台账：{1}".format(
+            len(extra_ledgers), ", ".join(os.path.basename(x) for x in extra_ledgers)))
     cards, cands, dropped, tier_cnt = build_candidates(
         paths, done, rules, args.limit, args.min_salary_k, not args.no_balance)
 
