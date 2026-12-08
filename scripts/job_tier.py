@@ -102,6 +102,11 @@ def classify(card, rules=None):
     cpp_dir_kw = [k for k in (r.get("software_title_keywords") or []) if k != "算法"]
     cpp_direction = bool(skill_primary) and sel.hits(title, cpp_dir_kw)
 
+    # 强方向词：嵌入式/内核/驱动/RTOS/BSP/Qt/CAD… 这些方向 BOSS 上几乎只招 C/C++，
+    # 校招岗又常常不填 skills，所以不看 skills 也认。不放「服务端/后端/软件」——
+    # 那几个方向可能是 Java/Go，仍要 skills 佐证。
+    cpp_strong = sel.hits(title, r.get("strong_cpp_direction_keywords"))
+
     primary = skill_primary or title_primary
     soft = sel.hits(title, r.get("software_title_keywords"))
     is_dev = primary or (soft and sel.hits(title, r.get("dev_title_keywords")))
@@ -140,7 +145,7 @@ def classify(card, rules=None):
     # 同理，只靠 skills 命中也不给一类：标题写「NLP算法工程师」的岗，skills 里
     # 往往也列着 c++，但那不是 C++ 岗。这类留在二类，排在真正对口岗之后。
     if not exp or exp in FRESH_EXP or years == 0:
-        if title_primary or cpp_direction:
+        if title_primary or cpp_direction or cpp_strong:
             return 1, "C++应届/经验不限"
         return 2, "泛开发应届（待 JD 校验）"
     if primary:
