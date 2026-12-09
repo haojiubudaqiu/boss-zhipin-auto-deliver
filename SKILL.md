@@ -257,6 +257,26 @@ python scripts/api_collector.py --cities "武汉,重庆,成都,西安,长沙,合
 | `--exclude-ledger` | 空 | 额外排除的台账（逗号分隔）。多账号共用候选池时指向另一账号的 `deliver_ledger.jsonl`，避免两个号投同一个 HR |
 | `--dry-run` | 关 | 只做卡片层筛选排序并打印清单 |
 | `--keep-tabs` | 关 | 默认结束后关闭本轮标签页 |
+| `--skip-unknown-activity` | 关 | 严格模式：详情页读不出活跃度的岗也跳过（只投确认活跃的），候选量会明显变少 |
+
+#### 投递质量三原则（跑量之外必须守的底线）
+
+只要目标是"投得准"而不只是"投满"，这三条必须同时打开，否则一天的名额会被垃圾岗吃掉：
+
+| 项 | 设置 | 不设会怎样 |
+|---|---|---|
+| 薪资下限 | 画像 `min_salary_k` ≥ 8 | 会投到 1-6K 实习、4-8K「音视频调试安装」这类岗，占名额还没意义 |
+| 排除词 | `算法部署`/`雷达`/`毫米波`/`imu`/`调试安装`/`嵌入式测试` | 「毫米波雷达算法工程师」「AI算法部署」会被判进二类并被投——高薪但方向完全不对口 |
+| 活跃度 | `--max-activity-days 3` | 默认 7 天会放进「半年前活跃」的僵尸岗，打开详情页就失败 |
+
+实测对比（同一天、同一个池子）：
+- 宽松（min 6K、活跃度 7 天、无算法排除）：56 单里混进 8 条 <10K 和 8 条算法岗，薪资中位 22K
+- 收紧（min 8K、活跃度 3 天、加排除词）：**薪资上限中位 30K、本地占比 34%**，无低薪岗
+
+代价要说清楚：`min_salary_k` 从 6 提到 8，一类岗会从 95 条掉到 30 条——掉的主要是 6-8K 的
+应届岗。**这是有意的取舍**：宁可一类少一点、用二类里的中高薪岗补，也不拿名额去投压价岗。
+`--skip-unknown-activity` 更要谨慎，它会把大量校招岗一起砍掉（校招岗常无活跃度标记），
+一般只在"名额够、只想投活人"时才开。
 
 状态目录里的文件：
 
@@ -269,6 +289,20 @@ city_codes.json         自补的城市码（可选）
 
 **多账号**：一个账号一个 `--state-dir`（如 `~/.boss_zhipin_deliver/acc2`），台账、候选池、
 进度各自独立；候选池可以复制过去共用，台账绝不能共用，否则会互相把岗位当"已投"跳过。
+
+**怎么确认当前登的是哪个号**（两个号实名相同，`ka-uid` 切换后也不变）：
+
+❌ **不要用详情页按钮判断**。`继续沟通` 是 **HR 级**状态，不是岗位级——投过同公司的另一个岗、
+同一位 HR 的另一个职位，都会显示「继续沟通」。再加上 BOSS 常重建岗位导致旧 `jobId` 打不开
+（按钮 `NONE`），实测会出现"仅A1投过的显示立即沟通、仅A2投过的也显示立即沟通"这种自相矛盾。
+
+✅ **看聊天列表的时间线**：打开 `https://www.zhipin.com/web/geek/chat`。
+
+- 如果这个号今天投过 100+ 单，列表顶部一定有**今天几小时前的成批新招呼**
+- 如果顶部是「昨天」、今天只有零星的回复消息，说明这个号今天还没投
+
+判据是"今天有没有新招呼"，而不是"某条岗位的按钮文案"——前者是账号级事实，后者会被 HR 级
+状态和岗位重建污染。配合 `acc2/deliver_ledger.jsonl` 的最新时间戳一起看，基本不会错。
 
 **当天开工的最省力顺序**（两个号同一天都要投时）：
 
@@ -480,7 +514,32 @@ python scripts/cleanup.py --stop-daemon # 顺带停 WebBridge 守护进程
 | `risk_control` | 出现验证码或操作过于频繁 | 立即人工确认账号状态，**不要自动重试**；调小 `--workers`、调大点击间隔 |
 | `fatal_limit` / `comm_limit` | 今日沟通额度用完 | 先别收工，跑下面的「收尾核验」，unknown 里常藏着已发出的单 |
 | 投递数为 0 | 走的还是列表页通道 | 确认用的是 `batch_deliver.py` 或 `--step decide` 的详情页回退 |
+| 成功率骤降（投 1 单失败 14 次） | 候选头部全是失效岗，而失效岗没落台账，每轮重新撞一遍 | 已修：打开失败现在会写 `status=failed` 并永久排除。存量池要回填，见下 |
+| `cleanup.py` 卡住不动 | 强制 kill 过投递进程，残留会话让 `close_session` 一直等 | **投递前别跑 cleanup**，`batch_deliver` 自己会管自己的标签页；清理放到全部结束之后做 |
 | 标签页越来越多 | 旧版 navigate 不复用 tabId | 升级到本版本；跑 `cleanup.py --tabs-only` |
+
+**失效岗回填**（升级前就存在的僵尸岗，需要手工补一次，否则仍会重撞）：
+
+```bash
+# 从历史运行日志里捞出「打开失败」的行，用 head 反查 jobId 写回台账
+python - <<'PY'
+import json, os, re, time
+base = os.path.expanduser('~/.boss_zhipin_deliver')
+pool = json.load(open(os.path.join(base, 'cand_pool.json'), encoding='utf-8'))
+by_head = {"%s|%s|%s|%s" % (c.get('city'), c.get('title'), c.get('company'), c.get('salary')): c['jobId']
+           for c in pool}
+pat = re.compile(r'\[×\]\d+ (.+?) 打开失败')
+for fn in os.listdir(base):
+    if not fn.startswith('run-'): continue
+    for line in open(os.path.join(base, fn), encoding='utf-8', errors='ignore'):
+        m = pat.search(line)
+        if m and by_head.get(m.group(1).strip()):
+            with open(os.path.join(base, 'deliver_ledger.jsonl'), 'a', encoding='utf-8') as f:
+                f.write(json.dumps({"jobId": by_head[m.group(1).strip()], "status": "failed",
+                                    "detail": "打开失败：详情页按钮未出现（历史回填）",
+                                    "ts": int(time.time())}, ensure_ascii=False) + '\n')
+PY
+```
 
 ### 收尾核验（触发 comm_limit 时必做）
 

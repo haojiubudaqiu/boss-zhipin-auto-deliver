@@ -159,7 +159,7 @@ JD_HARD_SKIP = [
 ]
 
 
-def judge(card, detail, tier, rules, max_activity_days=7):
+def judge(card, detail, tier, rules, max_activity_days=7, skip_unknown_activity=False):
     """详情页语义复核（分层感知）。返回 (verdict, 理由)。"""
     city = detail.get("city") or card.get("city") or ""
     exp = detail.get("exp") or card.get("experience") or ""
@@ -189,6 +189,10 @@ def judge(card, detail, tier, rules, max_activity_days=7):
     if max_activity_days and days is not None and days > max_activity_days:
         return "REJECT", "活跃度{0}（超{1}天）".format(
             detail.get("activity") or "未知", max_activity_days)
+    # 严格模式：详情页读不出活跃度的岗也跳过。默认关（校招/新岗常无活跃度标记），
+    # 追求"只投活人"时再打开——代价是候选量明显变少。
+    if skip_unknown_activity and days is None:
+        return "REJECT", "活跃度未知（严格模式跳过）"
 
     headline = "{0}/{1}/{2}；活跃度{3}".format(
         sel.city_of(city), exp or "经验未标", deg or "学历未标",
@@ -356,7 +360,8 @@ def stats_line(state):
         int(el), state.ok, state.rej, state.skip, state.fail, state.scanned, rate)
 
 
-def worker(wid, tasks, state, paths, prog, pm_lock, rules, max_activity_days):
+def worker(wid, tasks, state, paths, prog, pm_lock, rules, max_activity_days,
+           skip_unknown_activity=False):
     session = "{0}-w{1}".format(wb.SESSION, wid)
     stuck = 0
     while not state.stop.is_set():
@@ -389,11 +394,19 @@ def worker(wid, tasks, state, paths, prog, pm_lock, rules, max_activity_days):
             print("  [×]{0} {1} 打开失败：{2}".format(wid, head, err), flush=True)
             with state.lock:
                 state.fail += 1
+            # 必须落台账并永久排除：同一个 jobId 反复打不开基本都是失效/下架岗，
+            # 不记的话下一轮排序还会把它们排在前面，成批重撞、白烧扫描配额
+            # （实测一天能撞掉 60+ 次，占掉四成扫描量）。
+            record(paths, {"jobId": jid, "head": head, "tier": tier,
+                           "verdict": "APPROVE", "status": "failed",
+                           "detail": "打开失败：{0}".format(err),
+                           "worker": wid, "ts": int(time.time())})
             continue
 
         text = wb.evaluate("document.body.innerText", session=session) or ""
         d = jp.parse_detail(text)
-        verdict, reason = judge(card, d, tier, rules, max_activity_days)
+        verdict, reason = judge(card, d, tier, rules, max_activity_days,
+                                skip_unknown_activity)
 
         if verdict == "REJECT":
             with state.lock:
@@ -490,6 +503,9 @@ def _read_one_ledger(ledger_path):
             # 真正投成功的、以及"已沟通过/职位关闭"这类不必再试的，才算处理完；
             # 其余（未确认、按钮异常、风控）是临时失败，下次还可以重试
             if r.get("status") in ("success", "skip"):
+                done.add(jid)
+            elif r.get("status") == "failed" and "打开失败" in str(r.get("detail") or ""):
+                # 详情页打不开 = 职位已下架/失效，重试无意义，永久排除
                 done.add(jid)
     return done
 
@@ -621,6 +637,8 @@ def main():
                     default=float(USER_PROFILE.get("min_salary_k") or 0),
                     help="薪资上限低于该值(K)的岗位直接跳过；面议不受影响"
                          "（默认取画像 min_salary_k，0=不限）")
+    ap.add_argument("--skip-unknown-activity", action="store_true",
+                    help="严格模式：详情页读不出活跃度的岗也跳过（只投确认活跃的）")
     ap.add_argument("--max-activity-days", type=int, default=None,
                     help="招聘者超过多少天不活跃就跳过，0=不限制（默认读画像 boss_activity）")
     ap.add_argument("--state-dir", default=DEFAULT_STATE_DIR, help="候选池/台账目录")
@@ -690,7 +708,7 @@ def main():
 
     threads = [threading.Thread(target=worker,
                                 args=(i + 1, tasks, state, paths, prog, pm_lock,
-                                      rules, max_activity_days),
+                                      rules, max_activity_days, args.skip_unknown_activity),
                                 daemon=True)
                for i in range(args.workers)]
     for t in threads:
