@@ -361,7 +361,7 @@ def collect_chats(max_rounds=200, quiet_rounds=3):
     # 同名同公司只留一条（同一个人可能因为消息变化出现两个位置）
     out, hit = [], set()
     for c in uniq:
-        key = "%s|%s" % (c["nm"], c["co"])
+        key = led_key(c["nm"], c["co"])
         if key in hit:
             continue
         hit.add(key)
@@ -414,7 +414,7 @@ def days_ago(t):
 
 def classify(row, ledger, max_days=7):
     msg = row.get("msg") or ""
-    if "%s|%s" % (row.get("nm", ""), row.get("co", "")) in ledger:
+    if led_key(row.get("nm", ""), row.get("co", "")) in ledger:
         return "skip", "台账已发过"
     if any(h in msg for h in SENT_HINTS):
         return "skip", "会话里已发过简历"
@@ -940,6 +940,16 @@ def send_one(row):
 
 # ---------------------------------------------------------------- 台账
 
+def led_key(nm, co):
+    """台账键：姓名 + 公司名前 8 个字。
+
+    列表里的公司名有时被截断成「成都振芯科技股份...」，和台账里的全名对不上，
+    会导致同一个会话被当成新目标重新处理一遍。截断到 8 字即可稳定对齐。
+    """
+    co = (co or "").rstrip(".… ").strip()
+    return "%s|%s" % ((nm or "").strip(), co[:8])
+
+
 def load_ledger(path):
     """只认 success / skip；failed 的下一轮还要重试。"""
     d = {}
@@ -952,13 +962,85 @@ def load_ledger(path):
             continue
         if r.get("status") not in ("success", "skip"):
             continue
-        d["%s|%s" % (r.get("nm", ""), r.get("co", ""))] = r
+        d[led_key(r.get("nm", ""), r.get("co", ""))] = r
     return d
 
 
 def append_ledger(path, rec):
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+
+def build_report(sdir):
+    """把 resume_ledger.jsonl 汇总成一个 HTML，方便一眼看今天给谁发了简历。"""
+    path = os.path.join(sdir, "resume_ledger.jsonl")
+    if not os.path.exists(path):
+        return None
+    rows = []
+    for line in open(path, encoding="utf-8"):
+        try:
+            r = json.loads(line)
+        except Exception:
+            continue
+        rows.append(r)
+    if not rows:
+        return None
+
+    ok = [r for r in rows if r.get("status") == "success"]
+    skip = [r for r in rows if r.get("status") == "skip"]
+    fail = [r for r in rows if r.get("status") == "failed"]
+
+    def day(ts):
+        return datetime.datetime.fromtimestamp(ts or 0).strftime("%m-%d %H:%M")
+
+    def tr(r, kind):
+        color = {"success": "#c62828", "skip": "#8a8a8a", "failed": "#b26a00"}[kind]
+        return ('<tr><td>%s</td><td><b>%s</b></td><td>%s</td><td style="color:%s">%s</td>'
+                '<td>%s</td><td class="msg">%s</td></tr>'
+                % (day(r.get("ts")), r.get("nm", ""), r.get("co", ""), color,
+                   r.get("detail", ""), r.get("resume", "") or "—", (r.get("reply") or "")[:40]))
+
+    def table(rs, kind):
+        if not rs:
+            return '<p class="empty">无</p>'
+        head = ('<table><thead><tr><th>时间</th><th>联系人</th><th>公司</th>'
+                '<th>结果</th><th>简历</th><th>对方最后一句</th></tr></thead><tbody>')
+        return head + "".join(tr(r, kind) for r in rs[-200:]) + "</tbody></table>"
+
+    html = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>补发简历汇总</title><style>
+body{margin:0;padding:28px 32px;font:14px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#1b1b1b;background:#f7f8fa}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:26px 0 10px}
+.sub{color:#777;font-size:12.5px;margin-bottom:18px}
+.cards{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0 4px}
+.card{background:#fff;border:1px solid #e6e8ec;border-radius:10px;padding:12px 18px;min-width:104px}
+.card b{display:block;font-size:22px;line-height:1.25}
+.card span{color:#777;font-size:12px}
+table{width:100%%;border-collapse:collapse;background:#fff;border:1px solid #e6e8ec;border-radius:10px;overflow:hidden}
+th,td{padding:8px 10px;border-bottom:1px solid #f0f1f4;text-align:left;vertical-align:top;font-size:13px}
+th{background:#fafbfc;color:#666;font-weight:600;font-size:12.5px}
+td.msg{color:#666;font-size:12.5px}
+.empty{color:#999;font-size:13px}
+</style></head><body>
+<h1>给回复过的 Boss 补发简历 · 汇总</h1>
+<div class="sub">生成于 %s｜台账：%s</div>
+<div class="cards">
+  <div class="card"><b style="color:#c62828">%d</b><span>已发出</span></div>
+  <div class="card"><b>%d</b><span>跳过</span></div>
+  <div class="card"><b style="color:#b26a00">%d</b><span>失败</span></div>
+  <div class="card"><b>%d</b><span>记录总数</span></div>
+</div>
+<h2>已发出</h2>%s
+<h2>跳过</h2>%s
+<h2>失败（下轮自动重试）</h2>%s
+</body></html>""" % (datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+                    path, len(ok), len(skip), len(fail), len(rows),
+                    table(ok, "success"), table(skip, "skip"), table(fail, "failed"))
+
+    out = os.path.join(sdir, "补发简历汇总-%s.html" % datetime.datetime.now().strftime("%m%d-%H%M"))
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(html)
+    return out
 
 
 # ---------------------------------------------------------------- main
@@ -1033,7 +1115,7 @@ def main():
                "status": status, "detail": detail, "reply": (row.get("msg") or "")[:40]}
         append_ledger(ledger_path, rec)
         if status in ("success", "skip"):
-            ledger["%s|%s" % (row["nm"], row["co"])] = rec
+            ledger[led_key(row["nm"], row["co"])] = rec
 
         cost = time.time() - t1
         if status == "success":
@@ -1050,6 +1132,9 @@ def main():
 
     log("\n完成：发出 %d｜跳过 %d｜失败 %d" % (ok_cnt, skip_cnt, fail_cnt))
     log("台账：%s" % ledger_path)
+    rep = build_report(sdir)
+    if rep:
+        log("汇总页：%s" % rep)
     return 0
 
 

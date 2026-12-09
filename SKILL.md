@@ -492,6 +492,9 @@ python scripts/chat_resume.py --state-dir ~/.boss_zhipin_deliver/acc2   # 二号
 ```
 
 台账写 `resume_ledger.jsonl`，**只记 success / skip**，failed 下一轮自动重试。
+台账键 = `姓名|公司名前8字`（列表里的公司名常被截成「成都振芯科技股份...」，
+不归一化会把同一家当新目标重发一遍）。跑完自动生成
+`补发简历汇总-<月日-时分>.html`，按「已发出 / 跳过 / 失败」分三张表。
 
 ### 实测节奏
 
