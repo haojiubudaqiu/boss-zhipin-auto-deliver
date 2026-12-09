@@ -976,13 +976,17 @@ def build_report(sdir):
     path = os.path.join(sdir, "resume_ledger.jsonl")
     if not os.path.exists(path):
         return None
-    rows = []
+    latest = {}
     for line in open(path, encoding="utf-8"):
         try:
             r = json.loads(line)
         except Exception:
             continue
-        rows.append(r)
+        k = led_key(r.get("nm", ""), r.get("co", ""))
+        # 同一个会话可能被反复处理后写多条，只留最后一条，报表才不重复
+        if k not in latest or (r.get("ts") or 0) >= (latest[k].get("ts") or 0):
+            latest[k] = r
+    rows = list(latest.values())
     if not rows:
         return None
 
