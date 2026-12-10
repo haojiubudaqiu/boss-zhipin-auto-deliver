@@ -410,9 +410,64 @@ def days_ago(t):
     return None if d is None else (datetime.date.today() - d).days
 
 
+# ---------------------------------------------------------------- 行业过滤
+
+# 教培 / 人力中介 / 直播传媒这类公司，投了纯属浪费（用户明确要求不发）
+EXCLUDE_CO = ("教育", "培训", "学院", "学校", "学堂", "辅导", "考研", "职教",
+              "教辅", "中学", "小学", "幼儿园", "大学", "技工学校", "人才服务",
+              "劳务", "人力资源", "人力", "中介", "传媒", "互娱", "文化传播",
+              "快递", "物流", "快运", "生鲜", "零售", "超市", "门店",
+              "经纪", "置业", "地产", "房产", "物业", "保险", "小额贷款")
+# 对方发来的消息里出现这些，说明推的岗位跟 C++ 开发完全不相干
+EXCLUDE_MSG = ("普工", "操作工", "销售", "主播", "直播", "带货", "客服",
+               "话务", "店员", "理货", "配送", "骑手", "中介", "房产",
+               "置业", "地产", "保险", "贷款", "催收", "招生", "教务",
+               "讲师", "助教", "课程顾问", "托管", "提成", "无责底薪",
+               "包吃住", "坐班", "文员", "前台", "运营", "促销", "导购")
+# 对方身份标签就是教培岗位的，也排除（招聘方的 title）
+EXCLUDE_ROLE = ("教务", "教师", "讲师", "助教", "课程顾问", "班主任",
+                "辅导员", "招生")
+# 硬技术词：命中就认为岗位跟开发相关，不做行业排除
+# 注意不要放「工程师」「技术」这种泛词——「销售工程师」会被它护住而漏网
+TECH_HINTS = ("c++", "cpp", "c#", "java", "python", "golang", "go语言",
+              "开发", "后端", "服务端", "客户端", "架构", "嵌入式", "qt",
+              "linux", "算法", "驱动", "内核", "音视频", "图形", "渲染",
+              "软件", "研发", "程序设计", "编程")
+
+
+def _techy(*texts):
+    blob = " ".join((t or "") for t in texts).lower()
+    return any(k in blob for k in TECH_HINTS)
+
+
+def industry_skip(row):
+    """判断这条会话值不值得发简历：返回 None 表示放行，否则返回跳过原因。
+
+    聊天列表里 `.name-box span` 的第 3 段是「招聘者 / 人事经理 / 资深招聘顾问」
+    这类**对方身份**，不是岗位名，拿它判行业会把正常 HR 全误杀（实测 441 条），
+    所以身份只在出现教务/讲师这种教培特征词时才作为依据。
+    """
+    co = (row.get("co") or "").strip()
+    role = (row.get("role") or "").strip()
+    msg = (row.get("msg") or "").strip()
+
+    for w in EXCLUDE_ROLE:
+        if w in role:
+            return "教培岗招聘方（%s）" % role[:14]
+
+    if not _techy(co, role, msg):
+        for w in EXCLUDE_CO:
+            if w in co:
+                return "不相关行业（%s）" % co[:14]
+        for w in EXCLUDE_MSG:
+            if w in msg:
+                return "推的岗位不相关（命中「%s」）" % w
+    return None
+
+
 # ---------------------------------------------------------------- 分类
 
-def classify(row, ledger, max_days=7):
+def classify(row, ledger, max_days=2):
     msg = row.get("msg") or ""
     if led_key(row.get("nm", ""), row.get("co", "")) in ledger:
         return "skip", "台账已发过"
@@ -422,6 +477,9 @@ def classify(row, ledger, max_days=7):
         return "skip", "最后一条是我方简历"
     if any(h in msg for h in SYSTEM_HINTS):
         return "skip", "系统提示，不算回复"
+    bad = industry_skip(row)
+    if bad:
+        return "skip", bad
     d = days_ago(row.get("t"))
     if d is not None and d > max_days:
         return "skip", "超%d天（%s）" % (max_days, row.get("t"))
@@ -767,25 +825,32 @@ def dialog_info():
         return {"n": 0}
 
 
-def open_resume_dialog():
-    st = toolbar_state()
-    if not st.get("has"):
-        return False, "页面没有发简历按钮"
-    if st.get("unable"):                  # 工具栏比消息区晚一拍渲染，复核一次再下结论
-        time.sleep(0.5)
-        st = toolbar_state()
-        if st.get("unable"):
-            return False, "发简历按钮置灰（不可发）"
+def open_resume_dialog(tries=3):
+    """点「发简历」，以「弹窗真的弹出来」为唯一判据。
+
+    不要拿按钮 class 里的 unable 预判：切换到新会话时工具栏是复用的 DOM，
+    class 会先带着上一会话的 unable、接口回来后才刷掉，甚至加载态本身就带
+    unable。实测这样会把按钮明明可点的会话误判成「已发过」，一次漏掉 9 个人。
+    直接点、等弹窗，不可点的按钮点了本来也不会响。
+    """
     if dialog_info().get("n"):
         return True, "ok"
-    for _ in range(2):
-        if not click(st["sel"]):
-            time.sleep(0.5)
-            continue
-        ok, _ = wait_until(lambda: dialog_info().get("n", 0) > 0, timeout=2.0, interval=0.2)
+    for _ in range(tries):
+        st = toolbar_state()
+        if not st.get("has"):
+            time.sleep(0.4)
+            st = toolbar_state()
+            if not st.get("has"):
+                return False, "页面没有发简历按钮"
+        click(st["sel"])
+        ok, _ = wait_until(lambda: dialog_info().get("n", 0) > 0, timeout=1.8, interval=0.15)
         if ok:
             return True, "ok"
-    return False, "弹窗没出来"
+        time.sleep(0.35)
+    st = toolbar_state()
+    if st.get("unable"):
+        return False, "发简历按钮置灰（不可发）"
+    return False, "点了发简历，弹窗没出来"
 
 
 def pick_latest():
@@ -906,19 +971,11 @@ def send_one(row):
     if resume_sent_in_chat():
         return "skip", "会话内已有简历"
 
-    st = toolbar_state()
-    if st.get("has") and st.get("unable"):
-        # 已经发过的会话，按钮第一时间就置灰；比等消息列表渲染出卡片快得多
-        time.sleep(0.3)
-        if resume_sent_in_chat():
-            return "skip", "会话内已有简历"
-        return "skip", "发简历按钮置灰（已发过或不可发）"
-
     t2 = time.time()
     dok, dwhy = open_resume_dialog()
     _vp("dialog %.2fs" % (time.time() - t2), dwhy)
     if not dok:
-        if "置灰" in dwhy:
+        if "置灰" in dwhy:                 # 真不可发才算跳过，下一轮不再重试
             return "skip", dwhy
         return "failed", dwhy
 
@@ -951,7 +1008,12 @@ def led_key(nm, co):
 
 
 def load_ledger(path):
-    """只认 success / skip；failed 的下一轮还要重试。"""
+    """只把「真发过简历」的会话载入为已办。
+
+    早期实现把 skip 也当成已办，结果是：某会话昨天因为「对方还没回复」被跳过，
+    今天对方回了消息，却因为台账里有记录而永远发不出去。所以 skip 要按原因
+    区分——「已有简历」算已办，「未回复 / 超时」不算，下一轮重新判。
+    """
     d = {}
     if not os.path.exists(path):
         return d
@@ -960,9 +1022,10 @@ def load_ledger(path):
             r = json.loads(line)
         except Exception:
             continue
-        if r.get("status") not in ("success", "skip"):
-            continue
-        d[led_key(r.get("nm", ""), r.get("co", ""))] = r
+        st = r.get("status")
+        det = r.get("detail") or ""
+        if st == "success" or (st == "skip" and "会话内已有简历" in det):
+            d[led_key(r.get("nm", ""), r.get("co", ""))] = r
     return d
 
 
@@ -1054,7 +1117,7 @@ def main():
     ap.add_argument("--state-dir", default=os.path.expanduser("~/.boss_zhipin_deliver"))
     ap.add_argument("--dry-run", action="store_true", help="只列名单，不发送")
     ap.add_argument("--limit", type=int, default=0, help="本次最多发几个")
-    ap.add_argument("--days", type=int, default=7, help="只处理最近 N 天有来往的对话")
+    ap.add_argument("--days", type=int, default=2, help="只处理最近 N 天有来往的对话（默认 2）")
     ap.add_argument("--max-rounds", type=int, default=200)
     ap.add_argument("--resend", action="store_true", help="忽略台账重发（慎用）")
     args = ap.parse_args()

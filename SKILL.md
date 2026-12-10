@@ -35,6 +35,48 @@ metadata:
 
 ---
 
+## 每日标准流程（三件事，顺序别反）
+
+每天固定跑这三件，顺序是有讲究的：
+
+```bash
+# ① 搜罗好岗位：先看池子见底没，不够就补采
+python scripts/batch_deliver.py --dry-run --limit 600     # 看「一类·最匹配」有多少
+#    一类够覆盖今天目标 → 直接进 ②；不够 → 补采（见下方「补采三批」）
+
+# ② 把当天 150 份招呼打完
+python scripts/batch_deliver.py --limit 150 --workers 3
+
+# ③ 给最近两天回复过的 Boss 补发最新简历
+python scripts/chat_resume.py --dry-run    # 先看名单
+python scripts/chat_resume.py              # 实发（默认 2 天窗口）
+```
+
+**为什么是这个顺序**
+
+1. 补采放最前，池子才是当天的、没被别人挑剩的岗；昨天剩下的存量一类往往只剩个位数。
+2. 招呼打完再补发简历。先投后发，当天的回复才能在 ③ 里一次性覆盖到，
+   不会出现「刚发完简历、下午又有人回话」的漏网。
+3. ③ 默认只看两天，跑一次就把昨天+今天的新回复全清掉，明天再跑自动接上。
+
+**补采三批（一类不够时才做，做就按这个顺序）**
+
+```bash
+python scripts/api_collector.py --group core --max-pages 5                 # 通勤圈 5 城
+python scripts/api_collector.py --cities "武汉,鄂州,黄冈,黄石" \
+       --keywords "C++开发,C++工程师,校招C++" --max-pages 5                  # 已采过的城跳过
+python scripts/api_collector.py --cities "成都,重庆,深圳,广州,杭州" \
+       --keywords "C++开发,C++工程师,校招C++" --max-pages 4                  # 发达城市带
+```
+
+**见底判据**：新增上千条、但「一类·最匹配」只涨个位数 → 别再加采了，
+直接进 ② 用二类补齐。硬投二类也比空转强。
+
+**两个坑**：`--group secondary` 是 30 个城，跑 20 分钟还翻倍风控，拆成 `--cities`
+精选 8-11 个城；`--max-pages` 超过 6 基本是重复劳动，风控暂停也会变多。
+
+---
+
 ## 环境要求
 
 | 项 | 要求 |
@@ -478,16 +520,20 @@ python scripts/detail_deliver.py --job-id <jobId>             # 真投一次
 
 口径（用户定的，别改）：
 
+- **默认只看最近 2 天**（昨天 + 今天）。`--days N` 可调，更早的不打扰
 - 对方回过话就发，**不管他是感兴趣、已拒绝、还是说「不太合适」**
-- 只处理最近 7 天有来往的会话（`--days` 可调），更早的不打扰
 - 已经发过简历的会话跳过，不重复骚扰
 - 我方最后一条还挂着 `[送达]/[已读]`、对方根本没回的，跳过
+- **跟 C++ 开发完全不相干的岗位不发**：教培（教育/培训/学院/学校/学堂）、
+  人力中介（人力/劳务/人才服务）、直播传媒（传媒/互娱/文化传播）、
+  房产中介（置业/地产/经纪）、零售物流（快递/生鲜/超市/门店）；
+  以及消息里明确推的是普工、销售、主播、客服、运营、带货、店员这类岗
 
 ```bash
-python scripts/chat_resume.py --dry-run          # 只列名单，不动手（约 20s）
+python scripts/chat_resume.py --dry-run          # 只列名单（采集约 20s）
 python scripts/chat_resume.py --limit 5          # 小批量，确认没问题再放量
-python scripts/chat_resume.py                    # 全量
-python scripts/chat_resume.py --days 3           # 只处理最近 3 天
+python scripts/chat_resume.py                    # 全量（默认 2 天窗口）
+python scripts/chat_resume.py --days 3           # 放宽到 3 天
 python scripts/chat_resume.py --state-dir ~/.boss_zhipin_deliver/acc2   # 二号账号
 ```
 
@@ -498,8 +544,8 @@ python scripts/chat_resume.py --state-dir ~/.boss_zhipin_deliver/acc2   # 二号
 
 ### 实测节奏
 
-单个会话 3-4 秒（打开 1.1s + 读状态 0.2s + 开弹窗 0.4s + 发送并确认 1.5-2s），
-全量 60 个约 4 分钟。整列会话（1100+ 条）扫一遍约 15 秒。
+单个会话 **1.3-2.7 秒**（搜索定位 0.9s + 读记录 0.2s + 开弹窗 0.5s + 发送确认 1.5s），
+整列会话（1130 条）扫一遍 19-34 秒。14 个待发跑完不到 40 秒。
 
 ### 五个必须知道的坑（都踩过，改代码前先读）
 
@@ -525,6 +571,17 @@ python scripts/chat_resume.py --state-dir ~/.boss_zhipin_deliver/acc2   # 二号
 5. **发送成功的判据是「会话出现简历卡片」或「发简历按钮变灰」**，不是弹窗关没关。
    卡片渲染经常滞后十几秒，按钮状态几乎立刻变；只认卡片会把发成功的记成失败，
    下一轮再发一遍。两个信号都认之后，20 个里 11 个成功、9 个跳过、0 失败。
+
+6. **千万别用「按钮 class 带 unable」预判不可发**。切会话时工具栏是复用的 DOM，
+   新会话的 `unable` 会先带着上一个会话的状态、接口回来后才刷掉，加载态本身也带
+   unable。实测这一条预判把 9 个明明可发的会话全判成「已发过」，直接漏发。
+   正确做法：**直接点，以「弹窗是否弹出来」为唯一判据**，不可点的按钮点了也
+   不会有反应（`open_resume_dialog` 里最多重试 3 次）。
+
+7. **「跳过」不是永久标签**。台账里 skip 的原因要分开看：`会话内已有简历` 算已办，
+   但 `对方未回复` / `发简历按钮置灰` 都不算——昨天的静默联系人今天回话了，
+   必须还能发出去。`load_ledger()` 只收 success 和「会话内已有简历」两种。
+   另外 detail 文案别用「已发过」这种词，会被自己的匹配逻辑误当成已办。
 
 另外两条老坑还在：`el.click()` 不触发发送逻辑（要用扩展的 `click` 接口做可信点击）；
 给元素打标记前必须清掉旧的 `data-wbt`，否则会点到上一轮的元素。
