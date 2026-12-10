@@ -232,11 +232,30 @@ def main():
 
     profile = sel.load_profile()
     session = (profile.get("session_name") or wb.SESSION) + "-api"
-    wb.navigate("https://www.zhipin.com/web/geek/jobs?query=%s&city=%s" % (kws[0], cities[0][1]),
+    from urllib.parse import quote
+    wb.navigate("https://www.zhipin.com/web/geek/jobs?query=%s&city=%s"
+                % (quote(kws[0]), cities[0][1]),
                 session=session, new_tab=True, group_title="BOSS采集")
-    time.sleep(2.5)
-    cards = wb.evaluate("document.querySelectorAll('li.job-card-wrapper,.job-card-box').length",
-                        session=session)
+    # 新版列表页首屏要 4-8 秒（骨架屏先出、卡片后塞），固定 sleep 2.5 会把正常页
+    # 误判成「未登录」直接退出（实测过两次，一次 10 秒就退了）。改成轮询到出卡片为止；
+    # 同时做 focus emulation，后台标签页会被浏览器降频，卡片迟迟不渲染。
+    cards = 0
+    deadline = time.time() + 18
+    while time.time() < deadline:
+        time.sleep(1.0)
+        try:
+            if wb.evaluate("document.hidden", session=session):
+                wb.api("cdp", {"method": "Page.bringToFront"}, session=session)
+        except Exception:
+            pass
+        try:
+            cards = wb.evaluate(
+                "document.querySelectorAll('li.job-card-wrapper,.job-card-box').length",
+                session=session) or 0
+        except Exception:
+            cards = 0
+        if cards:
+            break
     if not cards:
         body = wb.evaluate("(document.body?document.body.innerText:'').slice(0,120)", session=session) or ""
         print("[×] 页面没出岗位，可能未登录或需要验证：" + body.replace("\n", " ")[:80])

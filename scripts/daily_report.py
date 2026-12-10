@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
-"""把今日投递 + 今日补发简历汇总成一页 HTML。"""
-import json, os, re, datetime, collections, html
+"""把今日投递 + 今日补发简历汇总成一页 HTML。
+
+    python scripts/daily_report.py                                  # 账号1（默认状态目录）
+    python scripts/daily_report.py --state-dir ~/.boss_zhipin_deliver/acc2 --account 账号2
+"""
+import argparse, json, os, re, datetime, collections, html
 
 SD = os.path.expanduser("~/.boss_zhipin_deliver")
 
@@ -40,9 +44,16 @@ def dedup(rows):
 
 
 def main():
-    d = dedup(today_only(read_jsonl(os.path.join(SD, "deliver_ledger.jsonl"))))
+    ap = argparse.ArgumentParser(description="今日投递 + 补发简历汇总页")
+    ap.add_argument("--state-dir", default=SD, help="状态目录（多账号时指向 acc2）")
+    ap.add_argument("--account", default="账号1", help="账号标签，只影响标题和文件名")
+    args = ap.parse_args()
+    sd = os.path.expanduser(args.state_dir)
+    acc = args.account
+
+    d = dedup(today_only(read_jsonl(os.path.join(sd, "deliver_ledger.jsonl"))))
     ok = [r for r in d if r.get("status") == "success"]
-    res = dedup(today_only(read_jsonl(os.path.join(SD, "resume_ledger.jsonl"))))
+    res = dedup(today_only(read_jsonl(os.path.join(sd, "resume_ledger.jsonl"))))
     sent = [r for r in res if r.get("status") == "success"]
     skip = [r for r in res if r.get("status") == "skip"]
 
@@ -95,7 +106,7 @@ tr:hover td{background:#fafbfc}
 .tag{display:inline-block;padding:1px 7px;border-radius:4px;background:#e8f3ff;color:#165dff;font-size:12px;margin:0 4px 4px 0}
 </style></head><body><div class="wrap">
 <h1>今日执行日报</h1>
-<div class="sub">%s · 账号1</div>
+<div class="sub">%s · %s</div>
 <div class="cards">
   <div class="card hi"><b>%d</b><span>今日投出（去重确认）</span></div>
   <div class="card"><b>%sK</b><span>薪资中位</span></div>
@@ -111,12 +122,12 @@ tr:hover td{background:#fafbfc}
 <table><thead><tr><th>姓名</th><th>公司</th><th>发出的简历</th><th>对方回复</th></tr></thead>
 <tbody>%s</tbody></table>
 </div></body></html>""" % (
-        day, day, len(ok), med, len(sent), len(skip),
+        day, day, acc, len(ok), med, len(sent), len(skip),
         "".join('<span class="tag">%s %d</span>' % (c, n) for c, n in city.most_common(18)),
         len(ok), deliver_rows, len(sent), resume_rows,
     )
 
-    out = os.path.join(SD, "今日汇总-%s.html" % datetime.datetime.now().strftime("%m%d-%H%M"))
+    out = os.path.join(sd, "今日汇总-%s-%s.html" % (acc, datetime.datetime.now().strftime("%m%d-%H%M")))
     with open(out, "w", encoding="utf-8") as f:
         f.write(html_doc)
     print("投出 %d｜薪资中位 %sK｜简历发出 %d / 跳过 %d" % (len(ok), med, len(sent), len(skip)))

@@ -629,6 +629,7 @@ python scripts/cleanup.py --stop-daemon # 顺带停 WebBridge 守护进程
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
+| 采集开局就报「页面没出岗位，可能未登录」 | ① 关键词里的 `+` 没转义，`C++` 被 URL 解码成两个空格（搜成「实习」当然没岗）；② 列表页骨架屏先出、卡片 4-8 秒后才渲染，旧版固定等 2.5 秒就判死 | 已修（`api_collector.py`）：首次 navigate 也走 `quote()`；改为轮询出卡片（最多 18 秒）并在 `document.hidden` 时做 `Page.bringToFront` |
 | 连不上 10086 | WebBridge 没启动 | 启动扩展的本地 Agent 模式，重跑 `env_check.py` |
 | 一直 `selector_broken` | 页面改版，选择器失效 | 更新 `dist/plan.json`，跑 `python scripts/plan_guard.py` 校验 |
 | 全部「未确认」 | 页面按钮是禁用态 / 简历未完善 | 手动开一个岗位看「立即沟通」能不能点 |
