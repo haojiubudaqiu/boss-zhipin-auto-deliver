@@ -462,7 +462,7 @@ def worker(wid, tasks, state, paths, prog, pm_lock, rules, max_activity_days,
 
 
 # ------------------------------------------------------------------ 候选
-def read_ledger_ids(paths, extra_ledgers=()):
+def read_ledger_ids(paths, extra_ledgers=(), recycle_days=0):
     """从台账恢复"已处理"，但只把硬结论永久排除。
 
     规则放宽（比如把 1-3 年从排除改成二类）后，旧的"经验不符"拒绝应该允许重判，
@@ -471,21 +471,32 @@ def read_ledger_ids(paths, extra_ledgers=()):
     extra_ledgers：额外要合并进来的台账路径（多账号场景用 --exclude-ledger 传入）。
     两个账号若共用候选池、又都从池子头部投，前 150 单会大比例重合——同一个 HR
     收到两个账号的招呼，既浪费沟通名额又容易被判定为骚扰。合并进来即可互相避让。
+
+    recycle_days：>0 时，比这个天数更早投过的岗位不再算"已办"，重新进候选。
+    池子投穿之后，一批老岗位的 HR 还在活跃招人，值得再打一次招呼
+    （只对本月台账生效；另一账号的台账永远不回收，避免同一个 HR 被两号轮流骚扰）。
+
+    返回 (已办集合, 被回收集合)。
     """
     done = set()
-    for lp in [paths.ledger] + [str(x) for x in extra_ledgers]:
-        done |= _read_one_ledger(lp)
-    return done
+    recycled = set()
+    for i, lp in enumerate([paths.ledger] + [str(x) for x in extra_ledgers]):
+        d, old = _read_one_ledger(lp, recycle_days if i == 0 else 0)
+        done |= d
+        recycled |= old
+    return done, recycled
 
 
-def _read_one_ledger(ledger_path):
+def _read_one_ledger(ledger_path, recycle_days=0):
     done = set()
+    recycled = set()
     if not ledger_path or not os.path.exists(ledger_path):
-        return done
+        return done, recycled
     # 只有"平台事实"和"明确不对口"才永久排除。
     # "JD 未提目标方向"是规则判断，规则放宽后要允许重判，所以不放进来。
     hard_prefix = ("活跃度", "学历", "匿名", "排除机构", "非目标岗", "方向偏离",
                    "JD 要求", "职位已关闭", "教学岗实为销售")
+    latest = {}   # jobId -> (最新 ts, 最新 status)
     with open(ledger_path, encoding="utf-8") as f:
         for line in f:
             try:
@@ -500,14 +511,26 @@ def _read_one_ledger(ledger_path):
                 if str(r.get("reason") or "").startswith(hard_prefix):
                     done.add(jid)
                 continue
+            st = r.get("status")
+            ts = r.get("ts") or 0
             # 真正投成功的、以及"已沟通过/职位关闭"这类不必再试的，才算处理完；
             # 其余（未确认、按钮异常、风控）是临时失败，下次还可以重试
-            if r.get("status") in ("success", "skip"):
-                done.add(jid)
-            elif r.get("status") == "failed" and "打开失败" in str(r.get("detail") or ""):
+            if st in ("success", "skip"):
+                prev = latest.get(jid)
+                if prev is None or ts >= prev[0]:
+                    latest[jid] = (ts, st)
+            elif st == "failed" and "打开失败" in str(r.get("detail") or ""):
                 # 详情页打不开 = 职位已下架/失效，重试无意义，永久排除
                 done.add(jid)
-    return done
+    # cutoff 以前投成功的，允许重新打招呼；skip 不回收（多是职位关闭/不可沟通）
+    cutoff = (time.time() - recycle_days * 86400) if recycle_days else 0
+    for jid, (ts, st) in latest.items():
+        if cutoff and ts < cutoff and st == "success":
+            recycled.add(jid)
+        else:
+            done.add(jid)
+    done -= recycled
+    return done, recycled
 
 
 # 标题里出现这些词，说明是校招/应届/实习转正岗——对在校生和应届生
@@ -645,6 +668,9 @@ def main():
     ap.add_argument("--exclude-ledger", default="",
                     help="额外排除的台账（逗号分隔）。多账号共用候选池时，"
                          "指向另一账号的 deliver_ledger.jsonl，避免两个号投同一个 HR")
+    ap.add_argument("--recycle-days", type=int, default=0,
+                    help="把本账号 N 天以前投过的岗位重新纳入候选（0=不回收）。"
+                         "池子投穿后，老岗位的 HR 若还在活跃，值得再打一次招呼")
     ap.add_argument("--dry-run", action="store_true",
                     help="只做卡片层筛选与排序，打印将要投的清单，不打开浏览器、不投递")
     ap.add_argument("--keep-tabs", action="store_true", help="结束后不关标签页（默认会关）")
@@ -667,7 +693,11 @@ def main():
     prog = ProgressManager(paths.progress).load()
     extra_ledgers = [os.path.expanduser(x.strip())
                      for x in (args.exclude_ledger or "").split(",") if x.strip()]
-    done = set(prog.delivered_ids) | read_ledger_ids(paths, extra_ledgers)
+    _ledger_done, _recycled = read_ledger_ids(paths, extra_ledgers, args.recycle_days)
+    done = (set(prog.delivered_ids) | _ledger_done) - _recycled
+    if _recycled:
+        print("[回收] {0} 个 {1} 天以前投过的岗位重新纳入候选".format(
+            len(_recycled), args.recycle_days))
     if extra_ledgers:
         print("[排除] 已合并 {0} 份外部台账：{1}".format(
             len(extra_ledgers), ", ".join(os.path.basename(x) for x in extra_ledgers)))
@@ -722,7 +752,8 @@ def main():
             state.stop.set()
             break
         if not tasks and state.ok < args.budget:
-            done_now = set(prog.delivered_ids) | read_ledger_ids(paths)
+            _dn, _rc = read_ledger_ids(paths, extra_ledgers, args.recycle_days)
+            done_now = (set(prog.delivered_ids) | _dn) - _rc
             _cards, more, _d, _t = build_candidates(paths, done_now, rules, 0)
             more = [c for c in more if c["jobId"] not in state.used]
             if more:
