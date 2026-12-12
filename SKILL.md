@@ -721,6 +721,32 @@ python scripts/chat_unread.py --clear-seen        # 历史遗留处理完了，�
 
 ---
 
+## 出当日日报（`daily_report_full.py`）
+
+投递+简历的明细页由 `report_builder` 出（`今日汇总-<账号>-<月日>.html`），
+但"今天到底干了什么、哪些消息需要我回"要另出一页，用这个：
+
+```bash
+python scripts/daily_report_full.py --label 账号2 \
+  --state-dir ~/.boss_zhipin_deliver/acc2 --notes notes.json
+```
+
+`--notes` 是一个手写的小 JSON（人工结论放这里，脚本只负责数据部分）：
+
+```json
+{"flow":"未读巡检 → 补采 → 投递 → 补发简历",
+ "quota_note":"平台额度 150，实际 148",
+ "steps":["<b>① 未读巡检</b>：…"],
+ "unread":{"summary":"72 条未读 → 3 条精读","items":[{"grade":"MED","nm":"…","co":"…","msg":"…","todo":"…"}]},
+ "border":[{"nm":"…","co":"…","t":"12月04日","msg":"…","judge":"为什么仍值得看一眼"}],
+ "verify":"<p>核验结论…</p>",
+ "next":["下一步建议…"]}
+```
+
+为什么值得单独出一页：巡检脚本只按规则判，**规则一定会有误杀**（12-12 一天里就有
+「叉车工」被当技术岗、「北航课题组要简历」被当教培、华为 OD 因超 7 天被剔）。
+人工复核的结论写进 `border`，用户才知道哪些坑是规则造成的、要不要亲眼看。
+
 ## 收尾清理（每次任务结束必做）
 
 批量投递会打开大量详情页、生成中间文件。**不清理会把浏览器拖垮**
