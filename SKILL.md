@@ -705,6 +705,20 @@ python scripts/chat_unread.py --clear-seen        # 历史遗留处理完了，�
 修法：`MED` 不要求技术词——行业黑名单在前面已经把主播/物流/房产筛干净了。
 但 `HOT` 仍然严格，只认动作信号。
 
+### 开工前必须先把消息页开在正确的路径上
+
+`chat_unread.py` / `chat_resume.py` 靠「标签页 URL 里含 `/web/geek/chat`」定位会话。
+求职者端（geek）的消息页是 **`https://www.zhipin.com/web/geek/chat`**；
+写成 `/web/chat/index`（那是招聘者端路径）会被踢回职位列表页，
+报「找不到聊天标签页：请先把 BOSS 消息页打开」，白等一轮。
+
+实测（12-12）：collector 跑完会把自己开的标签页全关掉，直接接着跑巡检必定失败。
+固定动作：先 `navigate` 到 `/web/geek/chat`，确认 `.label-list` 里出现「未读(N)」再往下跑。
+
+另外两个看似"被风控"、实则虚惊的现象：
+- URL 上挂着 `?_security_check=1_<时间戳>` 但页面内容正常 → 只是参数残留，照常跑
+- 消息页跳回 `/web/geek/jobs` → 九成是路径写错，不是登录失效（截图确认一下最快）
+
 ---
 
 ## 收尾清理（每次任务结束必做）
