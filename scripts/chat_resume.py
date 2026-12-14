@@ -509,6 +509,12 @@ REJECT_MSG = ("不合适", "不太合适", "不适合", "不太适合", "不符�
               "不予考虑", "谢绝", "希望后续有机会", "希望未来有", "暂时与我们的需求")
 
 
+# 是否跳过「对方已明确拒绝」的会话。默认跳过（SKILL 里早期口径是"已拒绝也发"，
+# 但实测 12-14 账号2 的 26 条待发里 19 条是婉拒，给拒绝你的人补简历既没用又难看）。
+# 想回到老口径就加 --include-rejected。
+OPT = {"skip_rejected": True}
+
+
 def industry_skip(row):
     """判断这条会话值不值得发简历：返回 None 表示放行，否则返回跳过原因。
 
@@ -525,10 +531,11 @@ def industry_skip(row):
             return "教培岗招聘方（%s）" % role[:14]
 
     # 明确拒绝优先：婉拒话术里几乎一定带「简历/经验/岗位」，放在技术词判断之后必漏
-    ml = msg.lower()
-    for w in REJECT_MSG:
-        if w in ml:
-            return "对方已明确拒绝（命中「%s」）" % w
+    if OPT["skip_rejected"]:
+        ml = msg.lower()
+        for w in REJECT_MSG:
+            if w in ml:
+                return "对方已明确拒绝（命中「%s」）" % w
 
     # 硬排除优先于技术词判断：教培/推广/包住宿招工这类写什么都不能发
     blob = (co + " " + msg).lower()
@@ -1205,7 +1212,12 @@ def main():
     ap.add_argument("--days", type=int, default=2, help="只处理最近 N 天有来往的对话（默认 2）")
     ap.add_argument("--max-rounds", type=int, default=200)
     ap.add_argument("--resend", action="store_true", help="忽略台账重发（慎用）")
+    ap.add_argument("--include-rejected", action="store_true",
+                    help="连明确拒绝我们的会话也补发简历（默认跳过）")
     args = ap.parse_args()
+
+    if args.include_rejected:
+        OPT["skip_rejected"] = False
 
     if not w.health_check():
         log("WebBridge 不可用：先启动守护进程（kimi-webbridge start）")
